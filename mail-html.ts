@@ -90,8 +90,37 @@ export function hasMarkdownTable(body: string): boolean {
   return body.split(/\r?\n/).some((line) => TABLE_DELIMITER.test(line));
 }
 
-export const MARKDOWN_TABLE_REFUSAL =
-  "Not done: `body` holds a Markdown table, which the recipient would see as raw pipes. A mail is plain text or HTML, never Markdown: pass the table as an HTML <table> in `html` (with [image:name] markers there if there are pictures), and keep `body` as the plain-text version.";
+/** Bold `**x**` or `__x__`, a single `*x*` (no space inside its stars), a heading, a `[text](http…)` link. */
+const MARKDOWN_SPANS = [
+  /\*\*[^\s*][^\n]*?\*\*/,
+  /__[^\s_][^\n]*?__/,
+  /(?<![*\w])\*[^\s*](?:[^\n*]*[^\s*])?\*(?![*\w])/,
+  /^\s{0,3}#{1,6}\s+\S/,
+  /\[[^\]\n]+\]\(https?:[^)\s]+\)/,
+];
+
+const snippet = (line: string, at: number): string => {
+  const text = line.trim();
+  if (text.length <= 60) return text;
+  const start = Math.max(0, at - 20);
+  return line.slice(start, start + 60).trim();
+};
+
+/** The first Markdown a plain body holds (trimmed, at most about 60 characters), or null. */
+export function markdownInBody(body: string): string | null {
+  for (const line of body.split(/\r?\n/)) {
+    if (MARKER_LINE.test(line)) continue;
+    if (TABLE_DELIMITER.test(line)) return snippet(line, 0);
+    for (const span of MARKDOWN_SPANS) {
+      const found = span.exec(line);
+      if (found !== null) return snippet(line, found.index);
+    }
+  }
+  return null;
+}
+
+export const markdownRefusal = (found: string): string =>
+  `Not done: \`body\` holds Markdown (\`${found}\`), which no mail client draws: the recipient would see the asterisks and brackets. A mail is plain text or HTML. Either write \`body\` as the words alone (emphasis from the sentence, a heading as a line of its own, a link as the bare URL), or pass the formatting as HTML in \`html\` (<b>, <h3>, <a href>, <table>, with [image:name] markers there if there are pictures) and keep \`body\` as its plain-text version.`;
 
 /** The names in the markers on a line of their own (`lines`) or anywhere in the text. */
 function markerNames(text: string, onOwnLine: boolean): string[] {
@@ -133,7 +162,6 @@ function markerProblem(
  */
 export function richBody(body: string, html: string, files: ImageFile[]): RichMail | string | null {
   const htmlGiven = html.trim() !== "";
-  if (!htmlGiven && hasMarkdownTable(body)) return MARKDOWN_TABLE_REFUSAL;
   const bodyMarkers = markerNames(body, true);
   if (files.length === 0 && !htmlGiven && bodyMarkers.length === 0) return null;
   const names = files.map((each) => each.name);

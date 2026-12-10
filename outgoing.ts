@@ -9,7 +9,13 @@ import { readFile } from "node:fs/promises";
 import { basename, extname, isAbsolute } from "node:path";
 import type { ConfirmMail } from "@prifly/extension-api";
 import { failureText, type GmailClient } from "./gmail";
-import { type ImageFile, type RichMail, richBody } from "./mail-html";
+import {
+  type ImageFile,
+  markdownInBody,
+  markdownRefusal,
+  type RichMail,
+  richBody,
+} from "./mail-html";
 import {
   type FileAttachment,
   type InlineImage,
@@ -68,13 +74,14 @@ export const INLINE_IMAGES_PROPERTY = {
 /** A mail tool's `body`: plain text, never Markdown. */
 export const BODY_PROPERTY = {
   type: "string",
-  description: "Plain text, not Markdown: a table or other formatting goes in `html`.",
+  description:
+    "Plain text exactly as the recipient reads it. Markdown is refused: `**`, `*…*`, `#` headings and `[text](url)` would show as typed. For bold, headings, links or a table, pass `html`.",
 };
 
 export const HTML_PROPERTY = {
   type: "string",
   description:
-    "Optional HTML body, which may hold [image:name] markers; then `body` stays the plain-text alternative. Required for any formatting such as a table, bold or links: a mail is plain text or HTML, never Markdown, and a Markdown table in `body` is refused. Left out with inline_images: `body` becomes HTML as paragraphs, line breaks and `- ` bullets only.",
+    "Optional HTML body, which may hold [image:name] markers; then `body` stays the plain-text alternative. Required for any formatting such as a table, bold or links: a mail is plain text or HTML, never Markdown, and Markdown in `body` is refused. Left out with inline_images: `body` becomes HTML as paragraphs, line breaks and `- ` bullets only.",
 };
 
 export function size(bytes: number): string {
@@ -179,6 +186,8 @@ export async function mailContent(
   const big = tooBig([...files, ...imageFiles]);
   if (big !== null) return big;
   const html = untrimmed(args, "html");
+  const markdown = html.trim() === "" ? markdownInBody(body) : null;
+  if (markdown !== null) return markdownRefusal(markdown);
   const rich: RichMail | string | null = richBody(body, html, imageFiles);
   if (typeof rich === "string") return rich;
   if (rich === null) return { text: body, rich: undefined, images: [], files, html: "" };

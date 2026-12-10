@@ -77,6 +77,16 @@ saved it as a draft: …" / "The reader sent it: …"); Cancel writes nothing. A
 and then sent through `drafts/send`, so it leaves Drafts and goes out once. On
 an older prifly the confirm card does what the tool's name says.
 
+### Markdown is refused
+
+A mail is plain text or HTML, and no mail client draws Markdown. Without `html`,
+a `body` (or a forward's `note`) that holds `**bold**`, `__bold__`, `*italics*`,
+a `#` heading, a `[text](https://…)` link or a Markdown table is refused with
+"Not done: …" quoting the snippet, before any card. Bullets (`- ` / `* `),
+`5 * 3`, `snake_case` and `[image:name]` marker lines pass. With `html` given
+the same `body` goes through, as the plain-text version. What the reader types
+on the card is never refused.
+
 ### Pictures and files in a mail
 
 `inline_images` is a list of `{ name, path }` (absolute paths of png, jpeg,

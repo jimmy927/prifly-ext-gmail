@@ -11,6 +11,7 @@ import type { ExtensionApi, ExtensionTool } from "@prifly/extension-api";
 import { finalMail, replyRaw, withEdit } from "./edit";
 import { failureText, type GmailClient, type GmailResult, type Sent } from "./gmail";
 import type { GmailMessage } from "./gmail-types";
+import { markdownInBody, markdownRefusal } from "./mail-html";
 import {
   base64urlBytes,
   buildNew,
@@ -438,6 +439,8 @@ async function forward(args: Args, { api, client, account }: Session): Promise<s
   const files = await filesFor(args, own);
   if (typeof files === "string") return files;
   const note = untrimmed(args, "note");
+  const markdown = markdownInBody(note);
+  if (markdown !== null) return markdownRefusal(markdown);
   const content: MailContent = { text: note, rich: undefined, images: [], files, html: "" };
   const mail: Outgoing = {
     to,
