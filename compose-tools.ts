@@ -440,7 +440,7 @@ async function forward(args: Args, { api, client, account }: Session): Promise<s
   if (typeof files === "string") return files;
   const note = untrimmed(args, "note");
   const markdown = markdownInBody(note);
-  if (markdown !== null) return markdownRefusal(markdown);
+  if (markdown !== null) return markdownRefusal(markdown, "note", false);
   const content: MailContent = { text: note, rich: undefined, images: [], files, html: "" };
   const mail: Outgoing = {
     to,

@@ -93,10 +93,10 @@ export function hasMarkdownTable(body: string): boolean {
 /** Bold `**x**` or `__x__`, a single `*x*` (no space inside its stars), a heading, a `[text](http…)` link. */
 const MARKDOWN_SPANS = [
   /\*\*[^\s*][^\n]*?\*\*/,
-  /__[^\s_][^\n]*?__/,
+  /(?<![\w])__[^\s_][^\n]*?__(?!\w|\.\w|\()/,
   /(?<![*\w])\*[^\s*](?:[^\n*]*[^\s*])?\*(?![*\w])/,
   /^\s{0,3}#{1,6}\s+\S/,
-  /\[[^\]\n]+\]\(https?:[^)\s]+\)/,
+  /\[[^\]\n]+\]\((?:https?|mailto):[^)\s]+\)/,
 ];
 
 const snippet = (line: string, at: number): string => {
@@ -119,8 +119,13 @@ export function markdownInBody(body: string): string | null {
   return null;
 }
 
-export const markdownRefusal = (found: string): string =>
-  `Not done: \`body\` holds Markdown (\`${found}\`), which no mail client draws: the recipient would see the asterisks and brackets. A mail is plain text or HTML. Either write \`body\` as the words alone (emphasis from the sentence, a heading as a line of its own, a link as the bare URL), or pass the formatting as HTML in \`html\` (<b>, <h3>, <a href>, <table>, with [image:name] markers there if there are pictures) and keep \`body\` as its plain-text version.`;
+/** Why a field holds Markdown; `htmlOption` is false for a field with no `html` beside it (a forward's note). */
+export const markdownRefusal = (found: string, field = "body", htmlOption = true): string => {
+  const plain = `write \`${field}\` as the words alone (emphasis from the sentence, a heading as a line of its own, a link as the bare URL)`;
+  const head = `Not done: \`${field}\` holds Markdown (\`${found}\`), which no mail client draws: the recipient would see the asterisks and brackets. A mail is plain text or HTML.`;
+  if (!htmlOption) return `${head} Please ${plain}.`;
+  return `${head} Either ${plain}, or pass the formatting as HTML in \`html\` (<b>, <h3>, <a href>, <table>, with [image:name] markers there if there are pictures) and keep \`body\` as its plain-text version.`;
+};
 
 /** The names in the markers on a line of their own (`lines`) or anywhere in the text. */
 function markerNames(text: string, onOwnLine: boolean): string[] {

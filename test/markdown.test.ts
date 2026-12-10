@@ -1,6 +1,31 @@
 import { expect, test } from "bun:test";
 import { markdownInBody, markdownRefusal, richBody } from "../mail-html";
 import { mailContent } from "../outgoing";
+import { world } from "./world";
+
+test("gmail_forward refuses Markdown in note, naming note and offering no html", async () => {
+  const w = world();
+  try {
+    const reply = await w.call("gmail_forward", {
+      thread_id: "t1",
+      to: "x@example.com",
+      note: "see **x**",
+    });
+    expect(reply).toBe(markdownRefusal("see **x**", "note", false));
+    expect(reply).toContain("`note` holds Markdown");
+    expect(reply).not.toContain("`html`");
+    expect(w.confirms).toHaveLength(0);
+  } finally {
+    w.stop();
+  }
+});
+
+test("dunder names pass and a mailto link is Markdown", () => {
+  expect(markdownInBody("edit __init__.py and __main__(x)")).toBeNull();
+  expect(markdownInBody("write [me](mailto:a@example.com)")).toBe(
+    "write [me](mailto:a@example.com)",
+  );
+});
 
 test("markdownInBody finds each marker and quotes the snippet", () => {
   expect(markdownInBody("Hi, this is **bold** news")).toBe("Hi, this is **bold** news");
