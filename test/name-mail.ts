@@ -117,4 +117,11 @@ export function withNames(gmail: FakeGmail): void {
     to: `Jimmy <${SELF}>`,
     body: "Hi.",
   });
+  // Names only inside links without a path slash, and in an address with a non-ASCII local part.
+  put("t13", {
+    id: "m130",
+    from: "Dana <dana@example.com>",
+    to: `Jimmy <${SELF}>`,
+    body: "https://example.com?contact=goran https://example.com:8080/goran https://example.com#goran https://goran_p.example.com/\nandré.berg@example.com\nAnna anna@example.com Karlsson\nÅke Lind,ake.lind@example.com",
+  });
 }

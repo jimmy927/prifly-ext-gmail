@@ -46,8 +46,12 @@ const displayNames = (value: string): string[] =>
 const prose = (text: string): string =>
   cleaned(
     text
-      .replace(/[^\s<>()[\]]*@[^\s<>()[\]]+/g, " ")
-      .replace(/[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}(?![\p{L}\p{N}])(?:\/\S*)?/gu, " "),
+      .replace(/\b(?:https?:\/\/|www\.)\S+/gi, " | ")
+      .replace(/[^\s<>()[\],;]*@[^\s<>()[\],;]+/g, " | ")
+      .replace(
+        /[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.[a-z]{2,}(?![\p{L}\p{N}])(?::\d+)?(?:[/?#]\S*)?/gu,
+        " | ",
+      ),
   );
 
 /** Display names as evidence: one that is only an address is none. */

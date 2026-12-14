@@ -427,3 +427,24 @@ test("an address, a link or a bare domain is no written name, in a mail source o
   expect(reply).toContain('"Goran"');
   expect(w.gmail.drafts.size).toBe(1);
 });
+
+test("links with a query, port or fragment, and non-ASCII addresses, are no written name", async () => {
+  const w = started({ choose: "draft" });
+  const send = (name: string) =>
+    w.callAsIs("gmail_send", {
+      to: "x@example.com",
+      subject: "Hej",
+      body: `Hej ${name}`,
+      names: [named(name, "t13")],
+    });
+  for (const name of ["Goran", "Andre", "André", "Berg", "Anna Karlsson"]) {
+    const answer = await send(name);
+    expect(answer).toStartWith("Not done: ");
+    expect(answer).toContain(`"${name}" is not`);
+  }
+  untouched(w);
+  // Words of ordinary text next to an address stay evidence, even when a comma touches it.
+  expect(await send("Åke Lind")).toStartWith("The reader saved it as a draft: ");
+  expect(await send("Åke")).toStartWith("The reader saved it as a draft: ");
+  expect(await send("Dana")).toStartWith("The reader saved it as a draft: ");
+});

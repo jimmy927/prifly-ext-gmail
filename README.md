@@ -142,6 +142,8 @@ greetings and sign-offs in `FUNCTION_WORDS` (`names.ts`), so a name after
 "Hej" or one that starts a sentence is still caught. A listed name that is in
 no text is ignored. What the reader edits on the card is not checked.
 
+Addresses, links and bare domains in a source (a sender's body, or a display name that is only an address) are no evidence; they separate the words around them.
+
 Full names must belong together: each run of two or more adjacent capitalised words (spaces only; `not_names` words and skipped words end a run) in the prose or a passed display name must occur whole, or as "Surname, First", inside one `names` entry or one From display name of the answered thread (a genitive on the last word is allowed). "Anna Karlsson" is refused when only "Anna Berg" and "Per Karlsson" are known. English contractions (I'll, it's, don't) are not names. Weekday and month words are skipped everywhere, so "Jan" and "Maj" as first names pass unchecked.
 
 ### Markdown is refused
