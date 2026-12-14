@@ -259,6 +259,8 @@ export type InlineImage = {
   filename: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** The picture's own width in pixels as it is drawn (EXIF turn applied); the mail shows it at most 680 px wide. */
+  width: number;
   /** The Content-ID, without angle brackets: `ii_` and random hex. */
   id: string;
 };

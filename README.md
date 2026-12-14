@@ -253,13 +253,21 @@ on the card is never refused.
 gif or webp files). Each picture shows where `body` has `[image:name]` on a
 line of its own; the tool refuses (no card, nothing written) when a marker
 names no image, an image has no marker, or a path is relative, unreadable or
-not an image. The mail then goes out as `multipart/alternative` (plain text
+not a picture (judged by its bytes, not its extension: a damaged file, or one
+that is not really a png, jpeg, gif or webp, is refused). The mail then goes out as `multipart/alternative` (plain text
 and HTML) inside `multipart/related` with the pictures, inside
 `multipart/mixed` when there are `attachments` too. Without `html`, the HTML
 is made from `body`: blank lines split paragraphs, a single line break
 becomes `<br>`, `- ` / `* ` lines a list, numbered lines (`1. `) stay text with
 their numbers as written, everything escaped. With `html` (which may hold the same markers), `body`
-stays the plain-text alternative. Each picture part carries a Content-ID and
+stays the plain-text alternative. Each picture is shown at min(680, its own
+width) CSS pixels, never enlarged, as `width="680" style="width:680px;max-width:100%;height:auto"`:
+Outlook for Windows reads only the attribute, Apple Mail only the CSS, and
+`max-width` shrinks it on a phone. The bytes are sent as they are, so it stays
+sharp on a high-density screen; a screenshot whose text must be read should be
+at most about 950 CSS px wide (at scale 1.5 its text is then about as large as
+the mail's own). The width is read from the file's bytes (`image-size.ts`;
+EXIF orientation counted for jpeg). Each picture part carries a Content-ID and
 an equal `X-Attachment-Id`, which keeps Gmail's web editor from dropping it
 when you open the draft and send it from there. The confirm card lists the
 pictures and files by name and size. After every draft save and send the
@@ -321,7 +329,8 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `connection.ts` | Picks the connection; the texts for no connection, an ended grant and an HTTP error |
 | `gmail.ts`, `gmail-types.ts` | The REST client over `api.connections.fetch`, and tolerant parsers of its answers |
 | `mime.ts` | Reads a message into text and attachments; builds the RFC 822 reply, new mail and forward, with files and inline pictures; checks a saved copy for lost parts |
-| `mail-html.ts` | The `[image:name]` markers, and the HTML made from a plain body |
+| `mail-html.ts` | The `[image:name]` markers, the HTML made from a plain body, and the size a picture is shown at |
+| `image-size.ts` | A picture's displayed size from its bytes (png, gif, jpeg with EXIF turn, webp) |
 | `outgoing.ts` | Reads the local files and pictures a tool names, the card text that lists them, and the read-back after a save or send |
 | `save.ts` | A thread as Markdown, and on disk with its attachments |
 | `prompt.md` | The rules added to every session |

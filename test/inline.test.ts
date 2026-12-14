@@ -14,6 +14,7 @@ import {
 } from "../mime";
 import { PDF_BYTES, PNG_BYTES } from "./fake-gmail";
 import { type Payload, parseRaw } from "./parse-raw";
+import { pngBytes } from "./pictures";
 import { world } from "./world";
 
 let temp = "";
@@ -38,6 +39,7 @@ const image = (name: string, id: string, filename = `${name}.png`): InlineImage 
   filename,
   mimeType: "image/png",
   bytes: PNG_BYTES,
+  width: 64,
 });
 
 const pdf: FileAttachment = {
@@ -167,12 +169,18 @@ test("textToHtml keeps consecutive numbered lines as text, not an ordered list",
 test("textToHtml puts a picture at its marker line, in a paragraph of its own", () => {
   const html = textToHtml("Before\n\n[image:shot]\n\nAfter", [image("shot", "ii_abc")]);
   expect(html).toBe(
-    '<p>Before</p>\n<p><img src="cid:ii_abc" alt="shot" style="max-width:100%"></p>\n<p>After</p>',
+    '<p>Before</p>\n<p><img src="cid:ii_abc" alt="shot" width="64" style="width:64px;max-width:100%;height:auto"></p>\n<p>After</p>',
   );
 });
 
 const files = (...names: string[]) =>
-  names.map((name) => ({ name, filename: `${name}.png`, mimeType: "image/png", bytes: PNG_BYTES }));
+  names.map((name) => ({
+    name,
+    filename: `${name}.png`,
+    mimeType: "image/png",
+    bytes: PNG_BYTES,
+    width: 64,
+  }));
 
 test("richBody resolves markers in the plain and the HTML version, with unique ids", () => {
   const rich = richBody("See:\n[image:a]\nand\n[image: b ]", "", files("a", "b"));
@@ -440,7 +448,7 @@ test("an image path that is relative, unreadable or not an image is refused befo
 test("pictures count against the 25 MB limit together with the files", async () => {
   const w = started();
   const big = join(temp, "big.png");
-  await writeFile(big, new Uint8Array(14 * 1024 * 1024));
+  await writeFile(big, Buffer.concat([pngBytes(10, 10), new Uint8Array(14 * 1024 * 1024)]));
   const report = join(temp, "report.pdf");
   await writeFile(report, new Uint8Array(12 * 1024 * 1024));
   const answer = await w.call("gmail_new_draft", {

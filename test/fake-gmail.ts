@@ -7,10 +7,12 @@
 
 import type { FakeProvider } from "./fake-api";
 import { parseRaw, withoutFiles } from "./parse-raw";
+import { pngBytes } from "./pictures";
 
 export const b64 = (data: string | Uint8Array): string => Buffer.from(data).toString("base64url");
 
-export const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** A small valid png (64 x 48 px), as the tests' stand-in for any picture. */
+export const PNG_BYTES: Uint8Array<ArrayBuffer> = pngBytes(64, 48);
 export const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n% fake invoice\n%%EOF\n");
 
 type Json = Record<string, unknown>;

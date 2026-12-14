@@ -11,7 +11,7 @@ import {
   parseAddresses,
   readMessage,
 } from "../mime";
-import { fakeGmail, SELF } from "./fake-gmail";
+import { fakeGmail, PNG_BYTES, SELF } from "./fake-gmail";
 
 const thread = (): GmailMessage[] =>
   parseThread({ id: "t1", messages: fakeGmail().threads.get("t1") }).messages;
@@ -54,7 +54,7 @@ test("readMessage walks nested multipart into text and attachments", () => {
     {
       filename: "logo.png",
       mimeType: "image/png",
-      size: 11,
+      size: PNG_BYTES.length,
       attachmentId: "att-png",
       partId: "att-png",
     },

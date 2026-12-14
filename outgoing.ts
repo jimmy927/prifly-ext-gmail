@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { basename, extname, isAbsolute } from "node:path";
 import type { ConfirmMail } from "@prifly/extension-api";
 import { failureText, type GmailClient } from "./gmail";
+import { pictureSize } from "./image-size";
 import {
   type ImageFile,
   markdownInBody,
@@ -68,7 +69,7 @@ export const INLINE_IMAGES_PROPERTY = {
     additionalProperties: false,
   },
   description:
-    "Pictures that show inside the mail, each at a line of its own in `body` reading [image:name].",
+    "Pictures that show inside the mail, each at a line of its own in `body` reading [image:name]. A picture is shown at most 680 px wide and never enlarged, whatever its pixels: pass the file as it is and do not size it yourself. For a screenshot whose text must be read, capture or crop to the part that matters, at most about 950 CSS px wide (a whole wide page becomes too small to read); a scale of 1.5 or 2 keeps it sharp.",
 };
 
 /** A mail tool's `body`: plain text, never Markdown. */
@@ -118,12 +119,12 @@ async function localImage(entry: Args): Promise<ImageFile | string> {
   const mimeType = IMAGE_TYPES[extname(path).toLowerCase()];
   if (mimeType === undefined) return `Not done: ${path} is not a png, jpeg, gif or webp image.`;
   try {
-    return {
-      name,
-      filename: basename(path),
-      mimeType,
-      bytes: new Uint8Array(await readFile(path)),
-    };
+    const bytes = new Uint8Array(await readFile(path));
+    const size = pictureSize(bytes);
+    if (size === null) {
+      return `Not done: ${path} is not a picture a mail client can draw (damaged, or not really a png, jpeg, gif or webp).`;
+    }
+    return { name, filename: basename(path), mimeType, bytes, width: size.width };
   } catch (error) {
     return readError(path, error);
   }
