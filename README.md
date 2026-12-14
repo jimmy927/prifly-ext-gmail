@@ -89,9 +89,11 @@ A mail with no session has **Find its session** in its menu. It asks the model
 once, over your newest 300 sessions (title, folder, branch, status lines and the
 subjects of the mails each is on) and the mail as above. The mail then says
 "Looking for its session…" in grey, and then either `Is “X” its session?` in
-red, with **Link to “X”** and **Not its session** first in its menu, or "No
-session found for it" for a minute. Nothing is linked until you click **Link
-to**. A session you said no to, or unlinked from the mail by hand, is not
+red, with **Open “X”**, **Link to “X”** and **Not its session** first in its
+menu, or "No session found for it" for a minute. **Open** shows you the session
+behind the board (press Escape to see it) and links nothing; the mail keeps
+asking. On a prifly without "open-session" that row is not there. Nothing is
+linked until you click **Link to**. A session you said no to, or unlinked from the mail by hand, is not
 suggested for that mail again; linking it by hand later clears that.
 
 ## What it needs

@@ -130,6 +130,36 @@ test("looking, then the question with its two answers first in the menu, and not
   expect(w.fake.shown.at(-1)?.bySession[ONE.id]).toBeUndefined();
 });
 
+test("the suggested session can be opened first: nothing is linked and the mail keeps asking", async () => {
+  const llm = fakeLlm(finds("Plan Tuesday"));
+  const w = started(llm);
+  const opened: string[] = [];
+  Object.assign(w.fake.api, {
+    features: [...(w.fake.api.features ?? []), "open-session"],
+    openSession: (id: string) => void opened.push(id),
+  });
+  await board();
+  await extension.action(T1, "find-session");
+  await until(() => llm.changed.length > 0);
+  expect((await mail(T1))?.actions?.slice(0, 3)).toEqual([
+    { id: "open-session:sess-one", label: "Open “Plan Tuesday”" },
+    { id: "accept-session:sess-one", label: "Link to “Plan Tuesday”" },
+    { id: "reject-session:sess-one", label: "Not its session" },
+  ]);
+  const said = extension.action(T1, "open-session:sess-one");
+  // prifly allows it only within the click: it is called before anything is awaited
+  expect(opened).toEqual(["sess-one"]);
+  expect(await said).toBe("“Plan Tuesday” is open behind the board: press Escape to see it.");
+  expect(stateOf(w.kept).links).toEqual({});
+  const after = await mail(T1);
+  expect(after?.status).toEqual({ tone: "critical", text: "Is “Plan Tuesday” its session?" });
+  expect(ids(after)?.[0]).toBe("open-session:sess-one");
+  await expect(extension.action(T1, "open-session:gone")).rejects.toThrow(
+    "That session is no longer in prifly.",
+  );
+  expect(opened).toEqual(["sess-one"]);
+});
+
 test("Link to “X” links it, and the mail goes back to its usual line", async () => {
   const llm = fakeLlm(finds("Plan Tuesday"));
   const w = started(llm);

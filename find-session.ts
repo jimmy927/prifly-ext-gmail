@@ -22,7 +22,7 @@ import type {
   LlmAnswer,
 } from "@prifly/extension-api";
 import type { Ask } from "./ask-queue";
-import { ACCEPT_PREFIX, FIND_ID, REJECT_PREFIX } from "./find-ids";
+import { ACCEPT_PREFIX, FIND_ID, OPEN_PREFIX, REJECT_PREFIX } from "./find-ids";
 import type { AskMessage } from "./judge-prompt";
 import type { LaunchStatus, StatusApi } from "./launch-status";
 import { isUnlinked, parseKey, sessionsOf } from "./mail-state";
@@ -36,6 +36,10 @@ const BRIEF_ITEMS = 3;
 const BRIEF_CHARS = 160;
 /** How long "No session found" stays on the mail before its usual line comes back. */
 export const ANSWER_MS = 60_000;
+
+/** Whether this prifly lets an extension show a session from a menu click. */
+const canOpen = (api: ExtensionApi): boolean =>
+  api.features?.includes("open-session") === true && api.openSession !== undefined;
 
 export const SYSTEM = `You find the coding-assistant session that works on one mail of a person's board. You get JSON: the mail (its subject, who wrote last, whether it is starred and its newest messages), and a list of sessions with an "id", a title, the folder and branch they work in, what they say is done, next and blocked, and "onMails", the subjects of mails they are already on.
 
@@ -249,8 +253,12 @@ export function createFinder(api: ExtensionApi, options: FinderOptions): Finder 
     actions(key) {
       const find = finds.get(key);
       if (find?.is === "found") {
+        const title = oneLine(find.title, 40);
         return [
-          { id: `${ACCEPT_PREFIX}${find.session}`, label: `Link to “${oneLine(find.title, 40)}”` },
+          ...(canOpen(api)
+            ? [{ id: `${OPEN_PREFIX}${find.session}`, label: `Open “${title}”` }]
+            : []),
+          { id: `${ACCEPT_PREFIX}${find.session}`, label: `Link to “${title}”` },
           { id: `${REJECT_PREFIX}${find.session}`, label: "Not its session" },
         ];
       }
