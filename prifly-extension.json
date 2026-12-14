@@ -2,7 +2,7 @@
   "id": "gmail",
   "name": "Gmail",
   "description": "Your unread and starred Gmail in prifly: start a session from a mail and keep the mail on that session. Every session can also search, read, draft, send, label, archive and trash Gmail, each change after your confirm.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "main": "index.ts",
   "prompt": "prompt.md",
   "connections": [
@@ -15,6 +15,10 @@
       "why": "Reads, drafts, sends, labels, archives and trashes your mail, each change only when you choose it in a mail's menu or confirm it on a card."
     }
   ],
+  "llm": {
+    "tiers": ["balanced"],
+    "why": "To say whose move each mail on your board is, it sends, for each mail on the board that is not being worked on, its subject, sender, whether you starred it, the text of its newest 4 messages (at most 1,500 characters each, no attachments) and the status lines of the sessions linked to it. It sends them when the board is open and a mail is new or has changed. When you choose Find its session on a mail, it sends that mail the same way, and the titles, folders, branches and status lines of your sessions and the subjects of the mails they are on."
+  },
   "settings": [
     {
       "id": "account",

@@ -17,6 +17,7 @@ import type {
   LaunchItem,
 } from "@prifly/extension-api";
 import { boardChoices } from "./board";
+import { startJudging, stopJudging } from "./judging-start";
 import { launchMail, linkMail, openMail } from "./launcher";
 import { runAction } from "./mail-actions";
 import { MailWorld } from "./mail-world";
@@ -43,9 +44,11 @@ export function activate(given: ExtensionApi): () => void {
   given.tools?.register(gmailTools(getApi, { onSignedIn, getWorld: () => world }));
   given.onSettings?.(onSignedIn);
   mail.start();
+  startJudging(mail, () => world);
   given.log("activated");
   return () => {
     status.stop();
+    stopJudging(mail);
     mail.stop();
     if (world === mail) world = null;
   };

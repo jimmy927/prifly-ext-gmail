@@ -4,9 +4,13 @@
  */
 
 import type { LaunchBoard, LaunchChoice } from "@prifly/extension-api";
+import { searchable } from "./find-session";
+import { judgingOf } from "./judging";
+import type { StatusChoice } from "./launch-status";
 import { cardActions } from "./mail-actions";
 import { type MailFace, mailTime, mailUrl, short } from "./mail-face";
 import { canRemember, mailKey, sessionsOf } from "./mail-state";
+import { contextOf, statusOf } from "./mail-status";
 import { COLUMN_MAX, type MailWorld, type Trouble } from "./mail-world";
 import { signIn } from "./sign-in";
 
@@ -66,17 +70,33 @@ function matches(face: MailFace, words: string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
-function card(world: MailWorld, account: string, face: MailFace, group: string): LaunchChoice {
+function card(world: MailWorld, account: string, face: MailFace, group: string): StatusChoice {
   const key = mailKey(account, face.thread);
   const sessions = sessionsOf(world.api, world.state, key);
   const names = sessions.map((session) => `“${short(session.title, 50)}”`).join(", ");
-  const choice: LaunchChoice = {
+  // Where prifly draws a status: whose move the mail is, or that a session is being looked for.
+  const judging = judgingOf(world);
+  const finder = judging === null || !searchable(world, key) ? null : judging.finder;
+  // A mail linked another way (a session's own tool, say) ends any search that was under way.
+  if (judging !== null && finder === null) judging.finder.clear(key);
+  const status =
+    judging === null
+      ? null
+      : (finder?.status(key) ??
+        statusOf(
+          account,
+          contextOf(world.api, world.state, account, face),
+          judging.judge.stored(key),
+          Date.now(),
+        ));
+  const choice: StatusChoice = {
     key,
     title: face.subject,
     group,
     detail: `${face.from} · ${mailTime(face.at)}`,
     url: mailUrl(account, face.thread),
-    actions: cardActions(face),
+    actions: cardActions(face, finder?.actions(key)),
+    ...(status === null ? {} : { status }),
     badges: {
       ...(face.messages > 1 ? { comments: face.messages } : {}),
       attachments: face.files,
@@ -116,14 +136,18 @@ export async function boardChoices(
   await world.opened();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const { unread, starred, more } = world.columns();
-  const cards = (faces: MailFace[], group: string) =>
+  const cards = (faces: MailFace[], group: string): StatusChoice[] =>
     faces.filter((face) => matches(face, words)).map((face) => card(world, account, face, group));
+  const items = [...cards(unread, "unread"), ...cards(starred, "starred")];
+  // The model is asked in the background, never waited for: its answer comes
+  // back through `launchChanged`, which has the board ask again.
+  judgingOf(world)?.judge.consider();
   return {
     columns: [
       { id: "unread", name: columnName("Unread", more.unread) },
       { id: "starred", name: columnName("Starred", more.starred) },
     ],
-    items: [...cards(unread, "unread"), ...cards(starred, "starred")],
+    items,
     ...(trouble === null ? {} : { actions: [troubleRow(trouble)] }),
   };
 }
