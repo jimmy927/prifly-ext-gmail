@@ -1,120 +1,28 @@
-/** Snooze > "Until reply": the menu's options, the click, and what wakes a session. */
-
 import { afterEach, expect, test } from "bun:test";
 import * as extension from "../index";
 import { activate } from "../index";
 import { parseState } from "../mail-state";
 import { WEEK_MS } from "../reply";
-import type { FactSession, FakeAccount } from "./fake-api";
 import { SELF } from "./fake-gmail";
-import { FIRST_ACCOUNT, SECOND_ACCOUNT, world } from "./world";
+import {
+  ANNA,
+  done,
+  held,
+  ID,
+  link,
+  look,
+  option,
+  SUBJECT,
+  sleeping,
+  started,
+  until,
+  type Written,
+  waits,
+  written,
+} from "./reply-world";
+import { FIRST_ACCOUNT, SECOND_ACCOUNT } from "./world";
 
-const ID = "sess-one";
-const SUBJECT = "Plans för Tuesday";
-const realNow = Date.now;
-let stop: (() => void) | undefined;
-
-afterEach(() => {
-  Date.now = realNow;
-  stop?.();
-});
-
-type World = ReturnType<typeof world> & { kept: Map<string, string> };
-
-const link = (thread: string, account = SELF) => ({
-  account,
-  thread,
-  subject: SUBJECT,
-  from: "Bob",
-});
-
-/** A prifly with one session linked to `links`; the first look has been taken. */
-async function started(
-  options: {
-    links?: ReturnType<typeof link>[];
-    session?: Partial<FactSession>;
-    accounts?: FakeAccount[];
-    facts?: boolean;
-    state?: boolean;
-    unlisted?: boolean;
-  } = {},
-): Promise<World> {
-  const state = new Map<string, string>();
-  const links = options.links ?? [link("t1")];
-  state.set(
-    "mail-board",
-    JSON.stringify({ links: links.length === 0 ? {} : { [ID]: links }, openedAt: 0 }),
-  );
-  const session: FactSession = {
-    id: ID,
-    title: "Plan Tuesday",
-    cwd: "/",
-    state: "idle",
-    ...options.session,
-  };
-  const w = world({
-    ...(options.state === false ? {} : { state }),
-    sessions: [session],
-    sessionFacts: options.facts !== false,
-    ...(options.accounts === undefined ? {} : { accounts: options.accounts }),
-    ...(options.unlisted === true ? { unlisted: new Set([ID]) } : {}),
-  });
-  stop = w.stop;
-  if (options.unlisted === true) await look();
-  else if (options.state !== false && options.facts !== false)
-    await until(() => w.fake.snoozeOptions()[ID] !== undefined);
-  return Object.assign(w, { kept: state });
-}
-
-async function until(holds: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 400 && !holds(); tries++) await Bun.sleep(5);
-  expect(holds()).toBe(true);
-}
-
-/** A look at the mail, as the refresh makes it. */
-const look = () => extension.launch("mail", "setup:retry", "");
-
-const option = (w: World) => w.fake.snoozeOptions()[ID]?.[0];
-
-const waits = (w: World) => {
-  const kept = w.kept.get("mail-board");
-  return kept === undefined ? [] : parseState(JSON.parse(kept)).waits;
-};
-
-let count = 0;
-type Written = { from: string; labels?: string[]; headers?: Record<string, string> };
-
-/** A message that comes into thread `thread` now. */
-function written(w: World, thread: string, mail: Written): string {
-  const id = `new-${++count}`;
-  w.gmail.change(thread, (messages) => {
-    messages.push({
-      id,
-      threadId: thread,
-      labelIds: mail.labels ?? ["INBOX", "UNREAD"],
-      historyId: "99",
-      payload: {
-        mimeType: "text/plain",
-        headers: Object.entries({
-          From: mail.from,
-          To: SELF,
-          Date: new Date(Date.now()).toUTCString(),
-          Subject: `Re: ${SUBJECT}`,
-          ...mail.headers,
-        }).map(([name, value]) => ({ name, value })),
-        body: { size: 1, data: "" },
-      },
-    });
-  });
-  return id;
-}
-
-const ANNA = "Anna Berg <anna@example.com>";
-const sleeping = async (options: Parameters<typeof started>[0] = {}) => {
-  const w = await started(options);
-  await extension.snooze("reply", ID);
-  return w;
-};
+afterEach(done);
 
 test("the entry is greyed with no mail linked", async () => {
   const w = await started({ links: [] });
@@ -225,13 +133,6 @@ test("mail a ticket system marked auto-generated still counts", async () => {
   });
   await look();
   expect(w.fake.prompts[0]?.text).toContain("Support replied at");
-});
-
-test("a delivery failure counts, and says the mail could not be delivered", async () => {
-  const w = await sleeping();
-  written(w, "t1", { from: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>" });
-  await look();
-  expect(w.fake.prompts[0]?.text).toContain("could not be delivered");
 });
 
 test("an out-of-office does not hide a genuine reply, nor does the reader's own answer", async () => {
@@ -349,13 +250,6 @@ test("a thread of another connected account is read and wakes it", async () => {
   expect(w.fake.prompts).toHaveLength(1);
 });
 
-test("a session the sidebar's list leaves out, but prifly finds, is woken", async () => {
-  const w = await sleeping({ unlisted: true });
-  written(w, "t1", { from: ANNA });
-  await look();
-  expect(w.fake.prompts).toHaveLength(1);
-});
-
 test("an archived session has its wait dropped and gets no prompt", async () => {
   const w = await sleeping({ session: { archived: true } });
   written(w, "t1", { from: ANNA });
@@ -394,68 +288,15 @@ test("after a restart the wait goes on, and a reply that came meanwhile wakes it
   const w = await sleeping();
   w.stop();
   const again = activate(w.fake.api);
-  stop = again;
+  held.stop = again;
   await look();
   expect(w.fake.prompts).toEqual([]);
   expect(waits(w)).toHaveLength(1);
   again();
   written(w, "t1", { from: ANNA });
-  stop = activate(w.fake.api);
+  held.stop = activate(w.fake.api);
   await until(() => w.fake.prompts.length === 1);
   expect(w.fake.prompts[0]?.text).toContain("Anna Berg replied");
-});
-
-test("after 7 days with no reply the session is told nobody replied", async () => {
-  const w = await sleeping();
-  const at = Date.now();
-  Date.now = () => at + WEEK_MS + 5000;
-  await look();
-  expect(w.fake.prompts).toHaveLength(1);
-  expect(w.fake.prompts[0]?.text).toContain("Nobody replied within 7 days");
-  expect(waits(w)).toEqual([]);
-});
-
-test("at the 7 days a reply that is there still wins, and an unreadable Gmail is said so", async () => {
-  const w = await sleeping();
-  const at = Date.now();
-  Date.now = () => at + WEEK_MS + 5000;
-  w.gmail.throttle.status = 500;
-  w.gmail.throttle.times = 100;
-  await look();
-  const text = w.fake.prompts[0]?.text ?? "";
-  expect(text).toContain("did not answer");
-  expect(text).not.toContain("Nobody replied");
-  w.stop();
-  const late = await sleeping();
-  const now = Date.now();
-  written(late, "t1", { from: ANNA });
-  Date.now = () => now + WEEK_MS + 5000;
-  await look();
-  expect(late.fake.prompts[0]?.text).toContain("Anna Berg replied");
-});
-
-test("at the 7 days a lost sign-in is said, and a host that was down is caught up", async () => {
-  const w = await sleeping();
-  const at = Date.now();
-  Date.now = () => at + WEEK_MS + 5000;
-  w.connections.endpoint.revoke("g-1");
-  w.stop();
-  stop = activate(w.fake.api);
-  await until(() => w.fake.prompts.length === 1);
-  expect(w.fake.prompts[0]?.text).toContain("needed a sign-in");
-});
-
-test("the end comes by itself, not at the next refresh", async () => {
-  const at = Date.now();
-  const w = await started();
-  Date.now = () => at - WEEK_MS + 1500;
-  await extension.snooze("reply", ID);
-  Date.now = realNow;
-  // The look re-arms the timer by the real clock; nothing but the timer then wakes it.
-  await look();
-  expect(w.fake.prompts).toEqual([]);
-  await until(() => w.fake.prompts.length === 1);
-  expect(w.fake.prompts[0]?.text).toContain("Nobody replied");
 });
 
 test("a prompt that is not delivered is tried again at the next look, and then sent once", async () => {

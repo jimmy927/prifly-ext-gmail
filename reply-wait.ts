@@ -203,7 +203,12 @@ export class ReplyWaits {
   /** The snooze is not the one the wait set: the reader woke the session, or snoozed it anew. */
   private byHand(wait: Wait, session: Facts): boolean {
     if (!(this.api.features?.includes("session-facts") ?? false)) return false;
-    if (session.snoozedUntil === undefined) return Date.now() < wait.until;
+    if (session.snoozedUntil === undefined) {
+      // Absent means "woken" only for a session in the sidebar's list. One prifly knows only from
+      // its history (quiet for 12 hours) never tells its snooze: not known, so the wait goes on.
+      const listed = this.api.sessions().some((each) => each.id === wait.session);
+      return listed && Date.now() < wait.until;
+    }
     return !(Math.abs(Date.parse(session.snoozedUntil) - wait.until) <= SAME_END_MS);
   }
 

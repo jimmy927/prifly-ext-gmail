@@ -53,7 +53,7 @@ export const signedOutLabel = (wait: Wait): string => `${wait.label} (Gmail need
 export function arrivedText(note: MailNote): string {
   const when = mailTime(note.at);
   return note.kind === "bounce"
-    ? `a delivery failure notice came at ${when}: the mail could not be delivered`
+    ? `a delivery notice came at ${when}: the mail may not have been delivered`
     : `${note.name} replied at ${when}`;
 }
 
@@ -81,6 +81,6 @@ export function endMessage(wait: Wait, unreadable: "sign-in" | "failed" | null):
   if (unreadable === null) {
     return `Nobody replied within 7 days in ${where}, so you are woken. Nothing came that counts as a reply (your own mail and automatic replies do not).`;
   }
-  const why = unreadable === "sign-in" ? "Gmail needed a sign-in" : "Gmail did not answer";
-  return `The 7 days of waiting for a reply in ${where} are over, but ${why.toLowerCase()} at the end, so it is not known whether anybody replied. Read the thread with gmail_thread before you assume nobody did. ${DATA}`;
+  const why = unreadable === "sign-in" ? "needed a sign-in" : "did not answer";
+  return `The 7 days of waiting for a reply in ${where} are over, but Gmail ${why} at the end, so it is not known whether anybody replied. Read the thread with gmail_thread before you assume nobody did. ${DATA}`;
 }

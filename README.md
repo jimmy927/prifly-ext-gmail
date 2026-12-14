@@ -48,9 +48,10 @@ Yesterday") or "3 mails".
 
 - A reply is a message that was not in the thread when you clicked, that is not
   a draft, not sent by you and not from your own address. An automatic reply
-  (`Auto-Submitted: auto-replied`, or Exchange's out-of-office) does not count;
-  a delivery failure (mailer-daemon, postmaster, a delivery-status report) does,
-  and the message says the mail could not be delivered. Mail a ticket system
+  (`Auto-Submitted: auto-replied`, or Exchange's out-of-office) and a read receipt
+  do not count; a delivery notice (mailer-daemon, postmaster, a delivery-status
+  report) does, and the message says the mail may not have been delivered, since
+  a delay notice looks the same. Mail a ticket system
   marked auto-generated counts. Messages are compared one by one, so an
   out-of-office or your own answer never hides a real reply. With several
   threads the first reply in any of them wakes it.
@@ -63,7 +64,10 @@ Yesterday") or "3 mails".
   reply; while a sign-in is missing the Snoozed list says so.
 - It looks at every refresh (`refreshSeconds`, at least 60), also when the
   thread was unlinked meanwhile or belongs to another connected account. Waking
-  the session by hand or snoozing it again drops the wait. The waits are in
+  the session by hand or snoozing it again drops the wait; that is seen only for a
+  session in prifly's list (running, or active in the last 12 hours). An older one
+  prifly shows no snooze for, so its wait goes on and ends by a reply or the 7 days.
+  An archived session loses its wait. The waits are in
   `api.state`, so a restart goes on with them, and a reply that came while prifly
   was down wakes it. Nothing is sent to anyone.
 - It needs a prifly with `api.state` and the "session-facts" feature; without

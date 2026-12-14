@@ -303,7 +303,10 @@ export function fakeApi(
         .map(withMark) as ExtensionSession[],
     session: (id) => {
       const found = options.sessions?.find((each) => each.id === id);
-      return found === undefined ? null : (withMark(found) as ExtensionSession);
+      if (found === undefined) return null;
+      // Like the host's: a session outside the sidebar's list comes from its history, with no snooze.
+      if (options.unlisted?.has(id)) return { ...found, state: "ended" } as ExtensionSession;
+      return withMark(found) as ExtensionSession;
     },
     log: (event, fields) => void fake.logs.push({ event, fields }),
     folder: options.folder ?? process.cwd(),

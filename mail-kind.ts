@@ -23,6 +23,11 @@ function isBounce(headers: Header[], address: string, name: string): boolean {
   return type.includes("delivery-status");
 }
 
+/** A read receipt (disposition notification): somebody opened the mail, which is not a reply. */
+function isReceipt(headers: Header[]): boolean {
+  return headerValue(headers, "Content-Type").toLowerCase().includes("disposition-notification");
+}
+
 /** An automatic reply: what the sender's program says it is, or Exchange's own out-of-office. */
 function isAutoReply(headers: Header[]): boolean {
   const submitted = headerValue(headers, "Auto-Submitted").trim().toLowerCase();
@@ -40,6 +45,7 @@ function isAutoReply(headers: Header[]): boolean {
 }
 
 export function kindOf(headers: Header[], address: string, name: string): MailKind {
+  if (isReceipt(headers)) return "auto";
   if (isBounce(headers, address, name)) return "bounce";
   return isAutoReply(headers) ? "auto" : "mail";
 }
