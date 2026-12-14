@@ -83,7 +83,7 @@ function exifTurn(bytes: Uint8Array, at: number, length: number, marker: number)
 /** What a frame says: its size with the turn applied, or null for a frame of 0 pixels. */
 function frameSize(bytes: Uint8Array, at: number, length: number, turn: number) {
   const size = length < 8 ? null : sized(u16(bytes, at + 7, false), u16(bytes, at + 5, false));
-  if (size === null || turn < 5) return size;
+  if (size === null || turn < 5 || turn > 8) return size;
   return { width: size.height, height: size.width };
 }
 

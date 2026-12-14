@@ -181,19 +181,23 @@ test("a damaged file is refused before any card, and nothing is written", async 
   expect(w.writes()).toEqual([]);
 });
 
-test("pictureSize gives null for truncated bytes at every length, never a throw", () => {
-  const samples = [
-    pngBytes(50, 60),
-    gifBytes(50, 60),
-    jpegBytes(50, 60, { orientation: 6, little: false }),
-    webpBytes("VP8 ", 50, 60),
-    webpBytes("VP8L", 50, 60),
-    webpBytes("VP8X", 50, 60),
+test("pictureSize is null below the end of each format's size fields and a size from there on", () => {
+  const jpeg = jpegBytes(50, 60, { orientation: 6, little: false });
+  let frame = 0;
+  while (jpeg[frame] !== 0xff || jpeg[frame + 1] !== 0xc0) frame++;
+  const samples: [Uint8Array, number][] = [
+    [pngBytes(50, 60), 24],
+    [gifBytes(50, 60), 10],
+    [jpeg, frame + 13],
+    [webpBytes("VP8 ", 50, 60), 30],
+    [webpBytes("VP8L", 50, 60), 25],
+    [webpBytes("VP8X", 50, 60), 30],
   ];
-  for (const sample of samples) {
-    expect(pictureSize(sample)).not.toBeNull();
-    for (let length = 0; length < sample.length - 1; length++) {
-      pictureSize(sample.subarray(0, length));
+  for (const [sample, needed] of samples) {
+    for (let length = 0; length <= sample.length; length++) {
+      const size = pictureSize(sample.subarray(0, length));
+      if (length < needed) expect(size).toBeNull();
+      else expect(size).not.toBeNull();
     }
   }
   expect(pictureSize(jpegBytes(50, 60, { orientation: 6, little: true }))).toEqual({
