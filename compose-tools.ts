@@ -8,9 +8,20 @@
  */
 
 import type { ExtensionApi, ExtensionTool } from "@prifly/extension-api";
+import {
+  choiceSummary,
+  newHeaders,
+  newText,
+  type Outgoing,
+  READER_DECIDES,
+  replyText,
+  sentAnswer,
+  told,
+  writeNew,
+} from "./compose-shared";
 import { finalMail, replyRaw, withEdit } from "./edit";
-import { failureText, type GmailClient, type GmailResult, type Sent } from "./gmail";
-import type { GmailMessage } from "./gmail-types";
+import { failureText, type GmailClient } from "./gmail";
+import type { GmailMessage, GmailThread } from "./gmail-types";
 import { markdownInBody, markdownRefusal } from "./mail-html";
 import {
   base64urlBytes,
@@ -20,11 +31,11 @@ import {
   forwardSubject,
   lastSent,
   listForPeople,
-  listOrRaw,
   type ReplyEnvelope,
   readMessage,
   replyEnvelope,
 } from "./mime";
+import { checkMailNames, NAMES_PROPERTY, NOT_NAMES_PROPERTY } from "./names";
 import {
   ATTACHMENTS_PROPERTY,
   BODY_PROPERTY,
@@ -50,31 +61,13 @@ import {
   withGmail,
 } from "./tool-kit";
 
-/** What every compose tool's description ends with: who decides, and that there is no other way. */
-const READER_DECIDES =
-  "The reader sees the mail on a card and chooses there to save it as a draft or send it now, whatever this tool is called; the answer says which they chose (an older prifly's card only confirms what the tool's name says). Never try another way to send mail.";
-
-/** How the answer opens when the reader chose on the two-way card. */
-const SAVED_BY_READER = "The reader saved it as a draft: ";
-const SENT_BY_READER = "The reader sent it: ";
-
-/** The answer as is when the tool's name said what to do; else led by what the reader chose. */
-const told = (choice: MailChoice, answer: string): string =>
-  choice.chosen ? `${choice.kind === "draft" ? SAVED_BY_READER : SENT_BY_READER}${answer}` : answer;
-
-/** A two-way card's summary: the mail and who it is for, its pictures and files, and the two ways. */
-const choiceSummary = (mail: string, content: Pick<MailContent, "images" | "files">): string => {
-  const extras = extrasText(content);
-  return `${mail}${extras === "" ? "" : `,${extras}`}. Save it in Drafts, or send it now.`;
-};
-
 const envelopeHeaders = (envelope: ReplyEnvelope): [string, string][] => [
   ["To", envelope.to],
   ["Cc", envelope.cc],
   ["Subject", envelope.subject],
 ];
 
-type ReplyPlan = { envelope: ReplyEnvelope; subject: string };
+type ReplyPlan = { envelope: ReplyEnvelope; subject: string; thread: GmailThread };
 
 /** The card's envelope for a reply: the plan's recipients and the subject it goes out with. */
 const replyCard = (plan: ReplyPlan, account: string, draft: boolean): MailEnvelope => ({
@@ -107,7 +100,11 @@ async function planReply(
   const envelope = replyEnvelope({ messages: got.value.messages, self: account, all });
   if (envelope === null) return "The thread has no sent message to reply to.";
   const first = got.value.messages[0];
-  return { envelope, subject: first === undefined ? "" : readMessage(first.payload).subject };
+  return {
+    envelope,
+    subject: first === undefined ? "" : readMessage(first.payload).subject,
+    thread: got.value,
+  };
 }
 
 /** A reply ready to write: its plan, thread, raw mail, content, and the draft it replaces ("" for none). */
@@ -165,8 +162,10 @@ function draftReplyTool(getApi: () => ExtensionApi | null): ExtensionTool {
         attachments: ATTACHMENTS_PROPERTY,
         all: { type: "boolean", description: "Reply to everyone (default true)." },
         replace_draft_id: { type: "string", description: "A draft to rewrite in place." },
+        names: NAMES_PROPERTY,
+        not_names: NOT_NAMES_PROPERTY,
       },
-      ["thread_id", "body"],
+      ["thread_id", "body", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => draftReply(args, session)),
   };
@@ -180,6 +179,8 @@ async function draftReply(args: Args, { api, client, account }: Session): Promis
   if (typeof content === "string") return content;
   const plan = await planReply(client, account, id, args["all"] !== false);
   if (typeof plan === "string") return plan;
+  const unnamed = await checkMailNames(client, account, args, replyText(args, body), plan.thread);
+  if (unnamed !== null) return unnamed;
   const replace = text(args, "replace_draft_id");
   const choice = await askMail(
     api,
@@ -202,27 +203,6 @@ async function draftReply(args: Args, { api, client, account }: Session): Promis
   );
 }
 
-/** Writes a new mail (not a reply) as the reader chose: a draft in Gmail's Drafts, or sent. */
-async function writeNew(
-  client: GmailClient,
-  raw: string,
-  content: MailContent,
-  choice: MailChoice,
-): Promise<string> {
-  if (choice.kind === "send") {
-    return await sentAnswer(client, await client.sendMessage(raw), content, choice);
-  }
-  const made = await client.createDraft(raw);
-  if (!made.ok) return failureText(made);
-  const what = `draft ${made.value.id}`;
-  const broken = await brokenCopy(client, "Saved", what, made.value.messageId, content);
-  return told(
-    choice,
-    broken ??
-      `Draft ${made.value.id} is in Gmail's Drafts: open Drafts to see it. Nothing was sent.`,
-  );
-}
-
 /** The two-way card's title and summary for a new mail, the same from either tool. */
 const newChoice = (mail: { to: string; subject: string }, content: MailContent) => ({
   title: "Write an email",
@@ -242,8 +222,10 @@ function newDraftTool(getApi: () => ExtensionApi | null): ExtensionTool {
         html: HTML_PROPERTY,
         inline_images: INLINE_IMAGES_PROPERTY,
         attachments: ATTACHMENTS_PROPERTY,
+        names: NAMES_PROPERTY,
+        not_names: NOT_NAMES_PROPERTY,
       },
-      ["to", "subject", "body"],
+      ["to", "subject", "body", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => newDraft(args, session)),
   };
@@ -256,6 +238,8 @@ async function newDraft(args: Args, { api, client, account }: Session): Promise<
   const content = await mailContent(args, body);
   if (typeof content === "string") return content;
   const mail = { to, cc: text(args, "cc"), subject: text(args, "subject"), body: content.text };
+  const unnamed = await checkMailNames(client, account, args, newText(args, mail.subject, body));
+  if (unnamed !== null) return unnamed;
   const choice = await askMail(
     api,
     {
@@ -275,15 +259,6 @@ async function newDraft(args: Args, { api, client, account }: Session): Promise<
   return withEdit(choice, await writeNew(client, raw, out, choice));
 }
 
-type Outgoing = { to: string; cc: string; bcc: string; subject: string; body: string };
-
-const newHeaders = (mail: Omit<Outgoing, "bcc"> & { bcc?: string }): [string, string][] => [
-  ["To", listOrRaw(mail.to)],
-  ["Cc", listOrRaw(mail.cc)],
-  ["Bcc", listOrRaw(mail.bcc ?? "")],
-  ["Subject", mail.subject],
-];
-
 function sendTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_send",
@@ -298,8 +273,10 @@ function sendTool(getApi: () => ExtensionApi | null): ExtensionTool {
         html: HTML_PROPERTY,
         inline_images: INLINE_IMAGES_PROPERTY,
         attachments: ATTACHMENTS_PROPERTY,
+        names: NAMES_PROPERTY,
+        not_names: NOT_NAMES_PROPERTY,
       },
-      ["to", "subject", "body"],
+      ["to", "subject", "body", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => sendNew(args, session)),
   };
@@ -316,6 +293,13 @@ async function sendNew(args: Args, { api, client, account }: Session): Promise<s
   if (mail.to === "" || mail.body.trim() === "") return "to and body are required.";
   const content = await mailContent(args, mail.body);
   if (typeof content === "string") return content;
+  const unnamed = await checkMailNames(
+    client,
+    account,
+    args,
+    newText(args, mail.subject, mail.body),
+  );
+  if (unnamed !== null) return unnamed;
   const choice = await askMail(
     api,
     {
@@ -335,20 +319,6 @@ async function sendNew(args: Args, { api, client, account }: Session): Promise<s
   return withEdit(choice, await writeNew(client, raw, out, choice));
 }
 
-/** The answer for a send: the ids, or the error when Gmail's sent copy lost a picture or file. */
-async function sentAnswer(
-  client: GmailClient,
-  sent: GmailResult<Sent>,
-  content: MailContent,
-  choice: MailChoice,
-): Promise<string> {
-  if (!sent.ok) return failureText(sent);
-  const what = `message ${sent.value.id} in thread ${sent.value.threadId}`;
-  const broken = await brokenCopy(client, "Sent", what, sent.value.id, content);
-  if (broken !== null) return told(choice, broken);
-  return choice.chosen ? told(choice, `${what}.`) : `Sent: ${what}.`;
-}
-
 function replyTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_reply",
@@ -361,8 +331,10 @@ function replyTool(getApi: () => ExtensionApi | null): ExtensionTool {
         inline_images: INLINE_IMAGES_PROPERTY,
         all: { type: "boolean", description: "Reply to everyone (default true)." },
         attachments: ATTACHMENTS_PROPERTY,
+        names: NAMES_PROPERTY,
+        not_names: NOT_NAMES_PROPERTY,
       },
-      ["thread_id", "body"],
+      ["thread_id", "body", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => sendReply(args, session)),
   };
@@ -376,6 +348,8 @@ async function sendReply(args: Args, { api, client, account }: Session): Promise
   if (typeof content === "string") return content;
   const plan = await planReply(client, account, id, args["all"] !== false);
   if (typeof plan === "string") return plan;
+  const unnamed = await checkMailNames(client, account, args, replyText(args, body), plan.thread);
+  if (unnamed !== null) return unnamed;
   const choice = await askMail(
     api,
     {
@@ -441,6 +415,15 @@ async function forward(args: Args, { api, client, account }: Session): Promise<s
   const note = untrimmed(args, "note");
   const markdown = markdownInBody(note);
   if (markdown !== null) return markdownRefusal(markdown, "note", false);
+  // Only the session's own note is scanned, never the forwarded text; the thread's senders need no entry.
+  const unnamed = await checkMailNames(
+    client,
+    account,
+    args,
+    { body: note, people: [to, text(args, "cc"), text(args, "bcc")] },
+    got.value,
+  );
+  if (unnamed !== null) return unnamed;
   const content: MailContent = { text: note, rich: undefined, images: [], files, html: "" };
   const mail: Outgoing = {
     to,
@@ -489,8 +472,10 @@ function forwardTool(getApi: () => ExtensionApi | null): ExtensionTool {
           description: "Forward the message's own attachments (default true).",
         },
         attachments: ATTACHMENTS_PROPERTY,
+        names: NAMES_PROPERTY,
+        not_names: NOT_NAMES_PROPERTY,
       },
-      ["thread_id", "to"],
+      ["thread_id", "to", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => forward(args, session)),
   };

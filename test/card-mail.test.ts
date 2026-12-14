@@ -114,6 +114,7 @@ test("a new draft's summary shows the recipient's name in plain Unicode", async 
   const w = started();
   await w.call("gmail_new_draft", {
     to: "Åsa Exempel <asa.exempel@example.com>",
+    names: [{ name: "Åsa Exempel", source: { kind: "reader" } }],
     subject: "Hej",
     body: "Hi",
   });
@@ -126,6 +127,10 @@ test("the card's recipients and details show names in plain Unicode, not encoded
   const w = started();
   await w.call("gmail_send", {
     to: "Åsa Exempel <asa.exempel@example.com>",
+    names: [
+      { name: "Åsa Exempel", source: { kind: "reader" } },
+      { name: "Örjan Prov", source: { kind: "reader" } },
+    ],
     cc: "Örjan Prov <orjan.prov@example.com>, b@example.com",
     subject: "Hej",
     body: "Hi",

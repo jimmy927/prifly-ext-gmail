@@ -85,11 +85,11 @@ Changes, each after a confirm card:
 
 | Tool | What it does |
 |---|---|
-| `gmail_draft_reply` `{ thread_id, body, html, inline_images, attachments, all, replace_draft_id }` | A threaded reply draft (`Re:`, In-Reply-To, References); `all` (default true) keeps everyone else on Cc; `replace_draft_id` rewrites the whole draft (text, pictures and files) instead of adding one |
-| `gmail_new_draft` `{ to, cc, subject, body, html, inline_images, attachments }` | A new draft |
-| `gmail_send` `{ to, cc, bcc, subject, body, html, inline_images, attachments }` | Sends a new mail; `attachments` are absolute paths of local files (25 MB in all, pictures included) |
-| `gmail_reply` `{ thread_id, body, html, inline_images, attachments, all }` | Sends a reply in the thread, to its last message, as `gmail_draft_reply` addresses it |
-| `gmail_forward` `{ thread_id, message_id, to, cc, bcc, note, include_attachments, attachments }` | Forwards a message (the thread's last, or `message_id`) with a note, its own attachments and any local files |
+| `gmail_draft_reply` `{ thread_id, body, html, inline_images, attachments, all, replace_draft_id, names, not_names }` | A threaded reply draft (`Re:`, In-Reply-To, References); `all` (default true) keeps everyone else on Cc; `replace_draft_id` rewrites the whole draft (text, pictures and files) instead of adding one |
+| `gmail_new_draft` `{ to, cc, subject, body, html, inline_images, attachments, names, not_names }` | A new draft |
+| `gmail_send` `{ to, cc, bcc, subject, body, html, inline_images, attachments, names, not_names }` | Sends a new mail; `attachments` are absolute paths of local files (25 MB in all, pictures included) |
+| `gmail_reply` `{ thread_id, body, html, inline_images, attachments, all, names, not_names }` | Sends a reply in the thread, to its last message, as `gmail_draft_reply` addresses it |
+| `gmail_forward` `{ thread_id, message_id, to, cc, bcc, note, include_attachments, attachments, names, not_names }` | Forwards a message (the thread's last, or `message_id`) with a note, its own attachments and any local files |
 | `gmail_label_create` `{ name }` | Creates a label |
 | `gmail_label_threads` `{ thread_ids, add, remove }` | Adds and removes labels, by name or id, on whole threads |
 | `gmail_archive` `{ thread_ids }` | Takes threads out of the inbox |
@@ -106,6 +106,41 @@ saved it as a draft: …" / "The reader sent it: …"); Cancel writes nothing. A
 `gmail_draft_reply` with `replace_draft_id` that the reader sends is updated
 and then sent through `drafts/send`, so it leaves Drafts and goes out once. On
 an older prifly the confirm card does what the tool's name says.
+
+### Names need a written source
+
+The reader dictates to sessions, so names in a mail are often misspelled. Every
+mail tool therefore takes `names` (required, `[]` when the mail has none):
+`{ name, source }` entries whose `source` is `{ kind: "mail", id }` (a thread or
+message id the tool opens and checks), `{ kind: "other", where }` (a record,
+event, profile or page outside the mailbox; `where` must say which, and the
+code only requires it to be non-empty) or `{ kind: "reader" }` (the reader
+picked the spelling). `not_names` lists capitalised words that are no person's
+name. A mail with a problem is refused with "Not done: …" listing every problem
+at once, before any card, and nothing is written.
+
+A mail source proves a name through the display name of any From header (the
+reader's own included), and, for a message the reader did not write, its To and
+Cc display names and the body its sender wrote, without quoted history. Never
+through the body, subject or recipients of the reader's own mail or a draft.
+Words match whole, in Unicode NFC, ignoring case but not diacritics (Goran is
+not Göran); a full name is adjacent words or "Surname, First"; hyphens and
+apostrophes stay inside a name. A mismatch names what was looked for, where,
+and a close spelling there as a candidate to check. A source that cannot be
+read is refused, never taken as verified. For a reply or forward, the From
+names of the thread being answered count without an entry.
+
+The tool also scans what the session wrote (the subject of a new mail, the
+body, the `html`'s visible text, a forward's note and the display names in
+`to`/`cc`/`bcc`, never the forwarded text, the thread's own recipients or an
+inherited subject) and every capitalised word must be covered by `names`, the
+thread's From names or `not_names`; genitive endings (`Annas`, `Anna's`,
+`Lars'`) are allowed. URLs, addresses, `[image:…]` markers, words with digits,
+all-caps acronyms and weekdays and months (Swedish, English, German) are
+skipped, and at the start of a sentence or line also the function words,
+greetings and sign-offs in `FUNCTION_WORDS` (`names.ts`), so a name after
+"Hej" or one that starts a sentence is still caught. A listed name that is in
+no text is ignored. What the reader edits on the card is not checked.
 
 ### Markdown is refused
 
@@ -173,7 +208,8 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `mail-chip.ts`, `mail-actions.ts` | The chip, and the menu of a mail |
 | `link-tool.ts` | `gmail_link` |
 | `tools.ts` | Every tool, and the reads: search, thread, labels |
-| `compose-tools.ts` | Drafts, send, reply, forward |
+| `compose-tools.ts`, `compose-shared.ts` | Drafts, send, reply, forward, and what they share |
+| `names.ts` | The name check: the `names` and `not_names` arguments, what a mail source proves, and the capitalised words a mail leaves uncovered |
 | `change-tools.ts` | Labels, archive, mark read or unread, trash |
 | `api-tools.ts`, `discovery.ts` | `gmail_api`, and `gmail_api_docs` over Gmail's discovery document |
 | `tool-kit.ts` | Arguments, the connection, and the confirm card every write waits for |

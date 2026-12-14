@@ -431,7 +431,7 @@ export function listOrRaw(value: string): string {
 }
 
 /** Decodes RFC 2047 encoded-words (B and Q; UTF-8, ISO-8859-1 and the like); other text is kept. */
-function decodeEncodedWords(value: string): string {
+export function decodeEncodedWords(value: string): string {
   const word = /=\?([^?\s]+)\?([BbQq])\?([^?\s]*)\?=/g;
   // Whitespace between two adjacent encoded-words is not part of the text.
   const joined = value.replace(/(\?=)\s+(?==\?)/g, "$1");

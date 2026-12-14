@@ -15,6 +15,15 @@ export const SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
 ];
 
+/** The tools that propose a mail, and so take `names`. */
+const MAIL_TOOLS = [
+  "gmail_send",
+  "gmail_new_draft",
+  "gmail_reply",
+  "gmail_draft_reply",
+  "gmail_forward",
+];
+
 export const FIRST_ACCOUNT: FakeAccount = {
   id: "g-1",
   provider: "google",
@@ -97,8 +106,19 @@ export function world(
   });
   const stop = activate(fake.api);
 
-  /** Calls a tool as a session would; `scratchpad` is the extra property prifly is adding. */
-  const call = (name: string, args: Record<string, unknown>, scratchpad?: string) => {
+  /**
+   * Calls a tool as a session would; `scratchpad` is the extra property prifly is adding. A mail
+   * tool gets `names: []` unless the arguments carry `names`, since most tests are not about
+   * names; `callAsIs` leaves the arguments alone.
+   */
+  const call = (name: string, args: Record<string, unknown>, scratchpad?: string) =>
+    callAsIs(
+      name,
+      MAIL_TOOLS.includes(name) && !("names" in args) ? { ...args, names: [] } : args,
+      scratchpad,
+    );
+
+  const callAsIs = (name: string, args: Record<string, unknown>, scratchpad?: string) => {
     const tool = fake.tools().find((each) => each.name === name);
     if (tool === undefined) throw new Error(`No tool ${name}`);
     // The api types `scratchpad` as always there; a test without one leaves it out, as an old prifly does.
@@ -111,5 +131,5 @@ export function world(
     return tool.call(args, ctx);
   };
 
-  return { gmail, connections, fake, call, stop, confirms, chooses, writes };
+  return { gmail, connections, fake, call, callAsIs, stop, confirms, chooses, writes };
 }

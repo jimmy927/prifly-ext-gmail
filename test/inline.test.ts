@@ -46,7 +46,12 @@ const pdf: FileAttachment = {
   bytes: PDF_BYTES,
 };
 
-const mail = { to: "ada@example.com", subject: "Shots", body: "Hello" };
+const mail = {
+  to: "ada@example.com",
+  subject: "Shots",
+  body: "Hello",
+  not_names: ["Shots", "Look", "Bye", "See"],
+};
 
 /** A part's media type with its children, to compare a MIME tree at a glance. */
 function shape(part: Payload): unknown {
@@ -270,6 +275,7 @@ test("gmail_new_draft with pictures and files writes Gmail's shape and lists the
   const answer = await w.call("gmail_new_draft", {
     to: "ada@example.com",
     subject: "Shots",
+    not_names: ["Shots", "Look", "Bye"],
     body: "Look:\n\n[image:one]\n\nand\n\n[image:two]\n\nBye",
     inline_images: await pictures("one", "two"),
     attachments: [report],

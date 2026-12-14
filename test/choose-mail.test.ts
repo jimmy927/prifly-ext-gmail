@@ -95,6 +95,8 @@ test("the two-way card says neutrally what the mail is, with its files", async (
   await w.call("gmail_send", {
     to: "Ada <ada@example.com>",
     subject: "Notes",
+    not_names: ["Notes"],
+    names: [{ name: "Ada", source: { kind: "reader" } }],
     body: "Here they are.",
     attachments: [file],
   });

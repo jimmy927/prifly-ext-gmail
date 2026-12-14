@@ -186,7 +186,17 @@ const readAttachment = (id: string): Response => {
 };
 
 /** A stored draft message or sent mail, parsed from its raw like Gmail's `format=full`. */
-function storedMessage(messages: FakeGmail["messages"], id: string, lose: boolean): Response {
+function storedMessage(
+  threads: Map<string, Json[]>,
+  messages: FakeGmail["messages"],
+  id: string,
+  lose: boolean,
+): Response {
+  // A message of a thread is read by its id as it is stored there.
+  for (const thread of threads.values()) {
+    const found = thread.find((each) => each["id"] === id);
+    if (found !== undefined) return Response.json(dated(found));
+  }
   const stored = messages.get(id);
   if (stored === undefined) return new Response("not found", { status: 404 });
   const payload = parseRaw(stored.raw);
@@ -322,7 +332,7 @@ export function fakeGmail(): FakeGmail {
       [
         "GET",
         /^\/messages\/([^/]+)$/,
-        (found) => storedMessage(messages, found[1] ?? "", loseFiles.on),
+        (found) => storedMessage(threads, messages, found[1] ?? "", loseFiles.on),
       ],
       ["GET", /^\/labels$/, () => Response.json({ labels: [...labels.values()] })],
       ["GET", /^\/labels\/([^/]+)$/, (found) => readLabel(found[1] ?? "")],

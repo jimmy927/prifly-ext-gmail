@@ -130,6 +130,7 @@ test("the card is given the session's text with its markers, and the edit rebuil
   await w.call("gmail_send", {
     to: "x@example.com",
     subject: "Pics",
+    not_names: ["Pics", "Look", "One", "Two"],
     body: "Look:\n[image:shot]",
     inline_images: [{ name: "shot", path: shot }],
   });
@@ -157,6 +158,7 @@ test("a marker the reader removed drops its image", async () => {
   await w.call("gmail_send", {
     to: "x@example.com",
     subject: "Pics",
+    not_names: ["Pics", "Look", "One", "Two"],
     body: "One\n[image:a]\nTwo\n[image:b]",
     inline_images: [
       { name: "a", path: a },
@@ -179,6 +181,7 @@ test("removing every marker leaves a plain mail", async () => {
   await w.call("gmail_send", {
     to: "x@example.com",
     subject: "Pics",
+    not_names: ["Pics", "Look", "One", "Two"],
     body: "One\n[image:a]",
     inline_images: [{ name: "a", path: a }],
   });
@@ -223,6 +226,7 @@ test("a subject-only edit keeps the session's HTML and its picture", async () =>
   await w.call("gmail_send", {
     to: "x@example.com",
     subject: "Pics",
+    not_names: ["Pics", "Session", "Plain"],
     body: "Plain alternative",
     html: "<h1>Session HTML</h1>[image:shot]",
     inline_images: [{ name: "shot", path: shot }],

@@ -158,6 +158,8 @@ test("gmail_send shows the recipients, subject, text and files, then sends them"
     cc: "bob@example.com",
     bcc: "carol@example.com",
     subject: "Notes",
+    not_names: ["Notes"],
+    names: [{ name: "Ada", source: { kind: "reader" } }],
     body: "Here they are.",
     attachments: [file],
   });
