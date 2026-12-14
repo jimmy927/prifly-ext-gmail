@@ -1,6 +1,11 @@
 /** A fake prifly with a fake Gmail behind its Google connections, for the tests. */
 
-import type { ConfirmSpec, ExtensionToolContext, SettingValues } from "@prifly/extension-api";
+import type {
+  ConfirmSpec,
+  ExtensionSession,
+  ExtensionToolContext,
+  SettingValues,
+} from "@prifly/extension-api";
 import { activate } from "../index";
 import { type FakeAccount, type FakeChooseMailEdit, fakeApi, fakeConnections } from "./fake-api";
 import { type FakeGmail, fakeGmail, SELF } from "./fake-gmail";
@@ -32,6 +37,11 @@ export function world(
     accounts?: FakeAccount[];
     settings?: SettingValues;
     folder?: string;
+    /** What prifly keeps for the extension; left out, a prifly without `api.state`. */
+    state?: Map<string, string>;
+    sessions?: ExtensionSession[];
+    /** Changes the mailbox before the extension starts. */
+    mailbox?: (gmail: FakeGmail) => void;
     /** What the reader answers on every confirm card (default: Confirm). */
     confirm?: boolean;
     /**
@@ -47,6 +57,7 @@ export function world(
   } = {},
 ) {
   const gmail: FakeGmail = fakeGmail();
+  options.mailbox?.(gmail);
   const connections = fakeConnections({
     accounts: options.accounts ?? [FIRST_ACCOUNT],
     provider: gmail.provider,
@@ -61,6 +72,8 @@ export function world(
     connections: connections.connections,
     ...(options.settings === undefined ? {} : { settings: options.settings }),
     ...(options.folder === undefined ? {} : { folder: options.folder }),
+    ...(options.state === undefined ? {} : { state: options.state }),
+    ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
     confirm: async (spec) => {
       confirms.push({ spec, writesBefore: writes().length });
       return options.confirm ?? true;

@@ -12,6 +12,8 @@ import { type ApiToolsOptions, apiDocsTool, apiTool } from "./api-tools";
 import { changeTools } from "./change-tools";
 import { composeTools } from "./compose-tools";
 import { failureText, type ThreadSummary } from "./gmail";
+import { linkTool } from "./link-tool";
+import type { MailWorld } from "./mail-world";
 import { safeFilename, saveThread, threadMarkdown } from "./save";
 import { signInTool } from "./sign-in";
 import { type Args, schema, text, withGmail } from "./tool-kit";
@@ -117,6 +119,8 @@ function labelsTool(getApi: () => ExtensionApi | null): ExtensionTool {
 export type ToolsOptions = ApiToolsOptions & {
   /** Called after `gmail_sign_in`, to read the status line again. */
   onSignedIn?: () => void;
+  /** Where `gmail_link` keeps its links; null once the extension has stopped. */
+  getWorld?: () => MailWorld | null;
 };
 
 export function gmailTools(
@@ -131,6 +135,7 @@ export function gmailTools(
     ...changeTools(getApi),
     apiTool(getApi),
     apiDocsTool(options),
+    linkTool(getApi, options.getWorld ?? (() => null)),
     signInTool(getApi, options.onSignedIn),
   ];
 }

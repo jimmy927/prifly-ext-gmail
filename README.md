@@ -1,17 +1,44 @@
 # prifly-ext-gmail
 
-A prifly extension that gives every Claude session tools to search, read,
-draft, send, label, archive and trash Gmail, through your Google account.
-Reading runs at once. Every change to the mailbox first shows you a confirm
-card with exactly what will happen (the recipients, subject, text and files of
-a mail, or the threads and the change), and only happens when you confirm.
-Cancel, and the tool answers "Not done: you cancelled" and nothing is written.
+A prifly extension that puts your unread and starred Gmail one click from the
+session list, links mail to sessions, and gives every Claude session tools to
+search, read, draft, send, label, archive and trash Gmail, through your Google
+account. Reading runs at once. Every change a session makes to the mailbox
+first shows you a confirm card with exactly what will happen (the recipients,
+subject, text and files of a mail, or the threads and the change), and only
+happens when you confirm. Cancel, and the tool answers "Not done: you cancelled" and nothing is written.
 
 ![The Gmail confirm card in prifly: a draft reply to Ada Lovelace with the recipients, subject and text, and the buttons Save as draft, Send now and Cancel](docs/screenshot.png)
 
 *The confirm card a mail shows before anything is sent. The people and text are invented.*
 
-There is no UI besides that: no launcher, no chips. Settings → Extensions
+## The board
+
+**From a Gmail mail…**, beside New session, opens a board with two columns:
+**Unread** (the `unreadQuery` setting) and **Starred**, the newest 50 threads of
+each. A thread that is both is under Starred, with a blue stripe for unread.
+The button glows when unread mail has come since you last opened the board.
+
+Click a mail to read the whole thread, without the history each reply quotes
+and without loading anything from the web. **Start a session** fills in the New
+session form: the prompt holds the thread, marked as data and not instructions,
+and up to 20 of its pictures go with it. Neither marks the mail as read.
+
+The mail then stays on that session as a chip, "Ada: Plans for Tuesday", which
+turns blue and says "New:" while the thread has an unread message. Click it to
+open the thread in prifly. **Link to session…** in a mail's menu does the same
+for a session that already exists, and a session links itself with
+`gmail_link`. A mail can be on several sessions and a session can have several
+mails. The links are in prifly's database (`api.state`), not in Gmail.
+
+The menu of a mail, on the board and on the chip, also stars it or removes the
+star, marks it as read and archives it. These happen at once, with no confirm
+card: the click is yours.
+
+The board and the chips need a prifly with `api.state`; an older one gets the
+tools only. While the mailbox has not changed, a refresh is one small request.
+
+Settings → Extensions
 shows one status line, read at start and every 15 minutes: "Connected as
 ada@example.com · 3 unread · 12 labels" (unread inbox threads, your own
 labels), or what is wrong with the sign-in.
@@ -50,6 +77,9 @@ Reads, at once:
 | `gmail_thread` `{ thread_id }` | The whole thread as Markdown, oldest first; saves `thread.md` and every attachment (up to 25 MB each) in the session's scratchpad (else in the extension's own `threads/<id>/` folder, which is git-ignored; with neither, nothing is saved) and lists the paths |
 | `gmail_labels` | Every label: `id \| name \| system or user` |
 | `gmail_api_docs` `{ method }` | Gmail's own API reference, from its discovery document: every method, or one method's parameters and request and response fields |
+
+`gmail_link` `{ thread_id, unlink }` links the calling session to a thread, or
+takes the link off. It changes only what prifly shows, so it has no card.
 
 Changes, each after a confirm card:
 
@@ -116,7 +146,13 @@ says to connect one. The rules every session gets about these tools are in
 
 ## Settings
 
-- `account`: the email of the account to use; empty means the first one.
+- `account`: the email of the account to use; empty means the first one. The
+  board shows this account only.
+- `cwd`: the folder a mail's session works in; empty leaves it to the New
+  session form.
+- `unreadQuery`: the Gmail search behind the Unread column (default
+  `is:unread in:inbox`).
+- `refreshSeconds`: how often to look for new mail (default 120, at least 60).
 
 ## Checks
 
@@ -125,8 +161,17 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 
 | File | What it is |
 |---|---|
-| `prifly-extension.json` | The manifest: the Google connection, its setting and `prompt.md` |
-| `index.ts` | `activate(api)` registers the tools and starts the status line |
+| `prifly-extension.json` | The manifest: the Google connection, the settings, the launcher and `prompt.md` |
+| `index.ts` | `activate(api)` registers the tools and starts the status line and the board; the other exports answer the launcher and the menus |
+| `mail-world.ts` | The mail in hand: reads it, and draws the button's glow and the chips |
+| `mail-face.ts` | A thread as a card or chip shows it, read without its body |
+| `mail-state.ts` | The links between sessions and mail, and when the board was last opened |
+| `board.ts` | The two columns, and the rows that sign in or try again |
+| `launcher.ts` | Opens a mail, starts a session from it and links the two |
+| `mail-item.ts` | An opened thread as safe Markdown, its pictures and files |
+| `mail-prompt.ts` | A session's first message |
+| `mail-chip.ts`, `mail-actions.ts` | The chip, and the menu of a mail |
+| `link-tool.ts` | `gmail_link` |
 | `tools.ts` | Every tool, and the reads: search, thread, labels |
 | `compose-tools.ts` | Drafts, send, reply, forward |
 | `change-tools.ts` | Labels, archive, mark read or unread, trash |
@@ -141,7 +186,7 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `outgoing.ts` | Reads the local files and pictures a tool names, the card text that lists them, and the read-back after a save or send |
 | `save.ts` | A thread as Markdown, and on disk with its attachments |
 | `prompt.md` | The rules added to every session |
-| `test/` | `fake-api.ts` (the template's fake `api`, with `confirm` and `status`), `fake-gmail.ts` (an in-memory mailbox that reads stored mail back through `parse-raw.ts`) and the tests |
+| `test/` | `fake-api.ts` (the template's fake `api`, with `confirm`, `status` and `state`), `fake-gmail.ts` (an in-memory mailbox that reads stored mail back through `parse-raw.ts`) and the tests |
 
 ## License and contributing
 

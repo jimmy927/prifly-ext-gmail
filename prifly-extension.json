@@ -1,8 +1,8 @@
 {
   "id": "gmail",
   "name": "Gmail",
-  "description": "Search, read, draft, send, label, archive and trash Gmail from any session, through your Google account. Every change waits for your confirm.",
-  "version": "0.2.0",
+  "description": "Your unread and starred Gmail in prifly: start a session from a mail and keep the mail on that session. Every session can also search, read, draft, send, label, archive and trash Gmail, each change after your confirm.",
+  "version": "0.3.0",
   "main": "index.ts",
   "prompt": "prompt.md",
   "connections": [
@@ -12,7 +12,7 @@
         "https://www.googleapis.com/auth/gmail.modify",
         "https://www.googleapis.com/auth/gmail.send"
       ],
-      "why": "Reads, drafts, sends, labels, archives and trashes your mail, each change only after you confirm it on a card."
+      "why": "Reads, drafts, sends, labels, archives and trashes your mail, each change only when you choose it in a mail's menu or confirm it on a card."
     }
   ],
   "settings": [
@@ -22,6 +22,37 @@
       "description": "The email of the connected account to use; empty means the first connected Google account.",
       "type": "string",
       "default": ""
+    },
+    {
+      "id": "cwd",
+      "label": "Folder a mail's session works in",
+      "description": "Typed as your system writes it, e.g. /home/you/src/app or C:\\Users\\you\\src\\app. Empty leaves the folder to you in the New session form.",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "id": "unreadQuery",
+      "label": "What the Unread column shows",
+      "description": "A Gmail search, e.g. is:unread in:inbox category:primary to leave out promotions.",
+      "type": "string",
+      "default": "is:unread in:inbox"
+    },
+    {
+      "id": "refreshSeconds",
+      "label": "Look for new mail every (seconds)",
+      "description": "At least 60. While nothing has changed in the mailbox, each look is one small request.",
+      "type": "number",
+      "default": 120,
+      "min": 60
+    }
+  ],
+  "launch": [
+    {
+      "id": "mail",
+      "label": "From a Gmail mail…",
+      "icon": "gmail",
+      "description": "Your unread and starred mail. The session starts knowing the whole thread and its pictures, and the mail stays on its banner.",
+      "searchPlaceholder": "Filter by sender or subject…"
     }
   ]
 }

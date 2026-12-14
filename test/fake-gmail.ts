@@ -130,6 +130,8 @@ export type FakeGmail = {
   labels: Map<string, { id: string; name: string; type: string }>;
   /** Threads moved to the trash, in order. */
   trashed: string[];
+  /** Changes a thread's messages as another mail program would, and moves the mailbox's historyId. */
+  change: (id: string, change: (messages: Json[]) => void) => void;
 };
 
 /**
@@ -209,15 +211,72 @@ async function sendDraft(
   return send(draft.message);
 }
 
-function readThread(threads: Map<string, Json[]>, id: string, url: URL): Response {
+/** `is:unread`, `is:starred` and `in:inbox` as Gmail reads them; any other `x:y` matches. */
+function labelTerm(term: string, messages: Json[]): boolean {
+  const label = { "is:unread": "UNREAD", "is:starred": "STARRED", "in:inbox": "INBOX" }[term];
+  return label === undefined || messages.some((each) => labelsOf(each).includes(label));
+}
+
+function readThread(
+  threads: Map<string, Json[]>,
+  history: Map<string, number>,
+  id: string,
+  url: URL,
+): Response {
   const messages = threads.get(id);
   if (messages === undefined) return new Response("not found", { status: 404 });
   const wanted = url.searchParams.getAll("metadataHeaders");
   const metadata = url.searchParams.get("format") === "metadata";
   return Response.json({
     id,
-    messages: metadata ? messages.map((each) => metadataOnly(each, wanted)) : messages,
+    historyId: String(history.get(id) ?? 0),
+    messages: metadata ? messages.map((each) => metadataOnly(each, wanted)) : messages.map(dated),
   });
+}
+
+type Relabel = { addLabelIds: string[]; removeLabelIds: string[] };
+
+function relabel(messages: Json[], change: Relabel): void {
+  for (const message of messages) {
+    const kept = labelsOf(message).filter((each) => !change.removeLabelIds.includes(each));
+    message["labelIds"] = [...new Set([...kept, ...change.addLabelIds])];
+  }
+}
+
+/** POST …/modify on a thread and on one message, and …/trash; `touched` moves the thread's historyId. */
+function modifiers(threads: Map<string, Json[]>, touched: (id: string) => void, trashed: string[]) {
+  const modifyThread = async (id: string, request: Request): Promise<Response> => {
+    const messages = threads.get(id);
+    if (messages === undefined) return new Response("not found", { status: 404 });
+    relabel(messages, (await request.json()) as Relabel);
+    touched(id);
+    return Response.json({ id });
+  };
+  const modifyMessage = async (id: string, request: Request): Promise<Response> => {
+    for (const [thread, messages] of threads) {
+      const found = messages.filter((each) => each["id"] === id);
+      if (found.length === 0) continue;
+      relabel(found, (await request.json()) as Relabel);
+      touched(thread);
+      return Response.json({ id });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const trashThread = (id: string): Response => {
+    const messages = threads.get(id);
+    if (messages === undefined) return new Response("not found", { status: 404 });
+    trashed.push(id);
+    for (const message of messages) message["labelIds"] = [...labelsOf(message), "TRASH"];
+    return Response.json({ id });
+  };
+  return { modifyThread, modifyMessage, trashThread };
+}
+
+/** When a message came, in epoch ms as text: its own `internalDate`, else its Date header. */
+function dated(message: Json): Json {
+  const { headers = [] } = message["payload"] as { headers?: { name: string; value: string }[] };
+  const date = headers.find((each) => each.name === "Date")?.value ?? "";
+  return { internalDate: String(Date.parse(date) || 0), ...message };
 }
 
 export function fakeGmail(): FakeGmail {
@@ -233,6 +292,10 @@ export function fakeGmail(): FakeGmail {
   const trashed: string[] = [];
   const labels = startLabels();
   const throttle = { status: 429, retryAfter: "0", times: 0 };
+  let historyId = 12;
+  const history = new Map([...threads.keys()].map((id) => [id, historyId]));
+  const touched = (id: string) => void history.set(id, ++historyId);
+  const { modifyThread, modifyMessage, trashThread } = modifiers(threads, touched, trashed);
   let hits = 0;
   let draftCount = 0;
   let sentCount = 0;
@@ -244,9 +307,13 @@ export function fakeGmail(): FakeGmail {
     const url = new URL(request.url);
     const path = url.pathname.replace("/gmail/v1/users/me", "");
     const routes: [string, RegExp, (found: RegExpExecArray) => Response | Promise<Response>][] = [
-      ["GET", /^\/profile$/, () => Response.json({ emailAddress: SELF, historyId: "12" })],
+      [
+        "GET",
+        /^\/profile$/,
+        () => Response.json({ emailAddress: SELF, historyId: String(historyId) }),
+      ],
       ["GET", /^\/threads$/, () => listThreads(url)],
-      ["GET", /^\/threads\/([^/]+)$/, (found) => readThread(threads, found[1] ?? "", url)],
+      ["GET", /^\/threads\/([^/]+)$/, (found) => readThread(threads, history, found[1] ?? "", url)],
       [
         "GET",
         /^\/messages\/[^/]+\/attachments\/([^/]+)$/,
@@ -263,6 +330,7 @@ export function fakeGmail(): FakeGmail {
       ["POST", /^\/drafts$/, () => writeDraft(request, undefined)],
       ["PUT", /^\/drafts\/([^/]+)$/, (found) => writeDraft(request, found[1])],
       ["POST", /^\/messages\/send$/, () => sendMessage(request)],
+      ["POST", /^\/messages\/([^/]+)\/modify$/, (found) => modifyMessage(found[1] ?? "", request)],
       ["POST", /^\/drafts\/send$/, () => sendDraft(request, drafts, draftsSent, sendStored)],
       ["POST", /^\/threads\/([^/]+)\/modify$/, (found) => modifyThread(found[1] ?? "", request)],
       ["POST", /^\/threads\/([^/]+)\/trash$/, (found) => trashThread(found[1] ?? "")],
@@ -283,9 +351,14 @@ export function fakeGmail(): FakeGmail {
     const hit = [...threads.entries()].filter(
       ([, messages]) =>
         (!attachment || messages.some((each) => hasFile(each["payload"] as Json))) &&
+        q.split(" ").every((term) => labelTerm(term, messages)) &&
         (q === "" || q.includes(":") || JSON.stringify(messages).toLowerCase().includes(q)),
     );
-    return Response.json({ threads: hit.slice(0, max).map(([id]) => ({ id })) });
+    // With a `fields` mask and nothing to show, the real Gmail answers no body at all.
+    if (hit.length === 0 && url.searchParams.has("fields")) return new Response("");
+    return Response.json({
+      threads: hit.slice(0, max).map(([id]) => ({ id, historyId: String(history.get(id) ?? 0) })),
+    });
   };
 
   /** A label with its counts: a thread counts as unread when one of its messages is. */
@@ -319,25 +392,6 @@ export function fakeGmail(): FakeGmail {
     return Response.json({ id, threadId, labelIds: ["SENT"] });
   };
 
-  const modifyThread = async (id: string, request: Request): Promise<Response> => {
-    const messages = threads.get(id);
-    if (messages === undefined) return new Response("not found", { status: 404 });
-    const change = (await request.json()) as { addLabelIds: string[]; removeLabelIds: string[] };
-    for (const message of messages) {
-      const kept = labelsOf(message).filter((each) => !change.removeLabelIds.includes(each));
-      message["labelIds"] = [...new Set([...kept, ...change.addLabelIds])];
-    }
-    return Response.json({ id });
-  };
-
-  const trashThread = (id: string): Response => {
-    const messages = threads.get(id);
-    if (messages === undefined) return new Response("not found", { status: 404 });
-    trashed.push(id);
-    for (const message of messages) message["labelIds"] = [...labelsOf(message), "TRASH"];
-    return Response.json({ id });
-  };
-
   /** POST /drafts creates, PUT /drafts/{id} replaces. */
   const writeDraft = async (request: Request, existing: string | undefined): Promise<Response> => {
     if (existing !== undefined && !drafts.has(existing)) {
@@ -362,5 +416,11 @@ export function fakeGmail(): FakeGmail {
     loseFiles,
     labels,
     trashed,
+    change: (id, change) => {
+      const messages = threads.get(id) ?? [];
+      change(messages);
+      threads.set(id, messages);
+      touched(id);
+    },
   };
 }

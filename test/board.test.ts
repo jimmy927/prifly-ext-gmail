@@ -1,0 +1,288 @@
+/** The board, the button's glow, the menus, and the links between sessions and mail. */
+
+import { afterEach, expect, test } from "bun:test";
+import type { ExtensionSession, LaunchBoard, LaunchChoice } from "@prifly/extension-api";
+import * as extension from "../index";
+import type { FakeGmail } from "./fake-gmail";
+import { FIRST_ACCOUNT, world } from "./world";
+
+const ONE: ExtensionSession = { id: "sess-one", title: "Plan Tuesday", cwd: "/", state: "idle" };
+const TWO: ExtensionSession = { id: "sess-two", title: "Invoices", cwd: "/", state: "idle" };
+const T1 = "jimmy@example.com/t1";
+const T2 = "jimmy@example.com/t2";
+
+let stop: (() => void) | undefined;
+afterEach(() => stop?.());
+
+const star = (gmail: FakeGmail, thread: string) =>
+  gmail.change(thread, (messages) => {
+    const last = messages.at(-1);
+    if (last !== undefined) last["labelIds"] = [...(last["labelIds"] as string[]), "STARRED"];
+  });
+
+function started(options: Parameters<typeof world>[0] = {}) {
+  const w = world({ state: new Map(), sessions: [ONE, TWO], ...options });
+  stop = w.stop;
+  return w;
+}
+
+async function board(query = ""): Promise<LaunchBoard> {
+  const got = await extension.choices("mail", query);
+  if (Array.isArray(got)) throw new Error(`a list, not a board: ${got[0]?.title}`);
+  return got;
+}
+
+async function rows(): Promise<LaunchChoice[]> {
+  const got = await extension.choices("mail", "");
+  if (!Array.isArray(got)) throw new Error("a board, not a list");
+  return got;
+}
+
+const chips = (w: ReturnType<typeof world>) => w.fake.shown.at(-1)?.bySession ?? {};
+const labels = (w: ReturnType<typeof world>, thread: string) =>
+  (w.gmail.threads.get(thread) ?? []).map((each) => each["labelIds"]);
+
+async function until(holds: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200 && !holds(); tries++) await Bun.sleep(1);
+  expect(holds()).toBe(true);
+}
+
+test("unread and starred mail are two columns; a mail that is both is under Starred, with a stripe", async () => {
+  started({ mailbox: (gmail) => star(gmail, "t2") });
+  const first = await board();
+  expect(first.columns.map((each) => each.name)).toEqual(["Unread", "Starred"]);
+  expect(first.items.map((each) => [each.key, each.group, each.stripes])).toEqual([
+    [T1, "unread", undefined],
+    [T2, "starred", undefined],
+  ]);
+  stop?.();
+  started({ mailbox: (gmail) => star(gmail, "t1") });
+  expect((await board()).items.map((each) => [each.key, each.group, each.stripes])).toEqual([
+    [T1, "starred", ["blue"]],
+  ]);
+});
+
+test("a card says who wrote last, and how many messages and files there are", async () => {
+  started();
+  const [card] = (await board()).items;
+  expect(card?.title).toBe("Plans för Tuesday");
+  expect(card?.detail).toStartWith("Bob · ");
+  expect(card?.badges).toEqual({ comments: 2, attachments: 2 });
+});
+
+test("the filter narrows by sender and subject without asking Gmail", async () => {
+  const w = started({ mailbox: (gmail) => star(gmail, "t2") });
+  await board();
+  const before = w.gmail.hits();
+  expect((await board("dana invoice")).items.map((each) => each.key)).toEqual([T2]);
+  expect((await board("nobody")).items).toEqual([]);
+  expect(w.gmail.hits()).toBe(before);
+});
+
+test("unread mail lights the button until the board is opened, and newer mail lights it again", async () => {
+  const state = new Map<string, string>();
+  const w = started({ state });
+  await until(() => w.fake.flags.has("mail"));
+  expect(w.fake.flags.get("mail")).toEqual({ tone: "info", hint: "1 unread · 0 starred" });
+  await board();
+  expect(w.fake.flags.get("mail")).toBeNull();
+  stop?.();
+
+  const again = started({ state });
+  await until(() => again.fake.flags.has("mail"));
+  expect(again.fake.flags.get("mail")).toBeNull();
+  stop?.();
+
+  const later = started({
+    state,
+    mailbox: (gmail) =>
+      gmail.change("t2", ([mail]) => {
+        if (mail === undefined) return;
+        mail["labelIds"] = ["INBOX", "UNREAD"];
+        mail["internalDate"] = String(Date.now() + 60_000);
+      }),
+  });
+  await until(() => later.fake.flags.has("mail"));
+  expect(later.fake.flags.get("mail")?.hint).toBe("2 unread · 0 starred");
+});
+
+test("with no account, or an ended grant, the board is the row that signs in", async () => {
+  const none = started({ accounts: [] });
+  expect((await rows()).map((each) => each.title)).toEqual(["Sign in to Google"]);
+  expect(await extension.launch("mail", "setup:sign-in", "")).toEqual({
+    prompt: "",
+    message: "Signed in to Gmail as google-1@example.com.",
+  });
+  expect((await board()).columns.length).toBe(2);
+  none.stop();
+
+  const w = started();
+  await board();
+  w.connections.endpoint.revoke(FIRST_ACCOUNT.id);
+  await extension.launch("mail", "setup:retry", "");
+  const [row] = await rows();
+  expect(row?.title).toBe("Sign in to Google again as jimmy@example.com");
+  expect(w.fake.flags.get("mail")).toBeNull();
+  await extension.launch("mail", row?.key ?? "", "");
+  expect((await board()).items.length).toBe(1);
+});
+
+test("Gmail failing keeps the mail last read, with a row to try again", async () => {
+  const w = started();
+  await board();
+  Object.assign(w.gmail.throttle, { status: 500, times: 1 });
+  await extension.launch("mail", "setup:retry", "");
+  const got = await board();
+  expect(got.items.length).toBe(1);
+  expect(got.actions?.map((each) => each.key)).toEqual(["setup:retry"]);
+  await extension.launch("mail", "setup:retry", "");
+  expect((await board()).actions).toBeUndefined();
+});
+
+test("a prifly without api.state says to update, and nothing is read or drawn", async () => {
+  const w = world();
+  stop = w.stop;
+  expect((await rows())[0]?.title).toContain("Update prifly");
+  expect(w.fake.shown).toEqual([]);
+});
+
+test("while the mailbox has not changed a refresh is one request, and then only the changed thread is read", async () => {
+  const w = started({ mailbox: (gmail) => star(gmail, "t2") });
+  await board();
+  const since = async (run: () => Promise<unknown>) => {
+    const before = w.connections.requests.length;
+    await run();
+    return w.connections.requests.slice(before).map((each) => new URL(each.url).pathname);
+  };
+  const paths = (found: string[]) => found.map((each) => each.replace("/gmail/v1/users/me", ""));
+  // A settings change reads again without forcing it; the filter waits for nothing.
+  const refresh = async () => {
+    await extension.launched("mail", T2, "sess-none");
+    await Bun.sleep(5);
+  };
+  expect(paths(await since(refresh))).toEqual(["/profile"]);
+  w.gmail.change("t2", () => undefined);
+  expect(paths(await since(refresh))).toEqual(["/profile", "/threads", "/threads", "/threads/t2"]);
+});
+
+test("a session started from a mail gets its chip, and the mail is marked as started", async () => {
+  const state = new Map<string, string>();
+  const w = started({ state });
+  await board();
+  await extension.launched("mail", T1, ONE.id);
+  const [chip] = chips(w)[ONE.id] ?? [];
+  expect(chip).toMatchObject({
+    key: T1,
+    icon: "gmail",
+    label: "New: Bob: Plans för Tuesday",
+    tone: "info",
+    launcher: "mail",
+  });
+  const [card] = (await board()).items;
+  expect(card?.started).toBe(true);
+  expect(card?.input?.title).toContain("“Plan Tuesday”");
+
+  const refused = await extension.launch("mail", T1, "");
+  expect(refused.prompt).toBe("");
+  expect(refused.message).toContain("already a session: “Plan Tuesday”");
+  expect((await extension.launch("mail", T1, "again")).prompt).toContain("t1");
+  expect((await extension.launch("mail", T1, "", { again: true })).prompt).toContain("t1");
+  stop?.();
+
+  // Another start of prifly: the chip is there again, also for a mail in neither column.
+  const again = started({
+    state,
+    mailbox: (gmail) =>
+      gmail.change("t1", (messages) => {
+        for (const each of messages) each["labelIds"] = ["INBOX"];
+      }),
+  });
+  await until(() => chips(again)[ONE.id] !== undefined);
+  expect(chips(again)[ONE.id]?.[0]).toMatchObject({
+    label: "Bob: Plans för Tuesday",
+    tone: "muted",
+  });
+});
+
+test("when Gmail cannot be read a chip still says which mail it is", async () => {
+  const state = new Map<string, string>();
+  started({ state });
+  await extension.launched("mail", T1, ONE.id);
+  stop?.();
+  const w = started({ state, accounts: [] });
+  await until(() => chips(w)[ONE.id] !== undefined);
+  const [chip] = chips(w)[ONE.id] ?? [];
+  expect(chip?.label).toBe("Bob: Plans för Tuesday");
+  expect(chip?.actions?.map((each) => each.disabled ?? false)).toEqual([true, true, true, false]);
+});
+
+test("a mail is linked to several sessions and a session to several mails, and unlinked one by one", async () => {
+  const w = started();
+  await board();
+  expect(await extension.action(T1, "link", { sessionId: ONE.id })).toBe("Linked to Plan Tuesday.");
+  await extension.action(T1, "link", { sessionId: TWO.id });
+  await extension.action(T2, "link", { sessionId: ONE.id });
+  await extension.action(T2, "link", { sessionId: ONE.id });
+  expect(chips(w)[ONE.id]?.map((each) => each.key)).toEqual([T1, T2]);
+  expect(chips(w)[TWO.id]?.map((each) => each.key)).toEqual([T1]);
+  expect(await extension.action(T1, `unlink:${ONE.id}`)).toBe(
+    "Unlinked the mail from Plan Tuesday.",
+  );
+  expect(chips(w)[ONE.id]?.map((each) => each.key)).toEqual([T2]);
+  expect(chips(w)[TWO.id]?.map((each) => each.key)).toEqual([T1]);
+  expect(w.writes()).toEqual([]);
+});
+
+test("the menu changes Gmail at once, with no card: the star goes on the last message", async () => {
+  const w = started();
+  await board();
+  expect(await extension.action(T1, "star")).toBe("Starred “Plans för Tuesday”.");
+  expect(labels(w, "t1")).toEqual([
+    ["INBOX", "UNREAD"],
+    ["INBOX", "STARRED"],
+  ]);
+  expect((await board()).items[0]?.group).toBe("starred");
+  expect(await extension.action(T1, "read")).toBe("Marked “Plans för Tuesday” as read.");
+  expect(await extension.action(T1, "archive")).toBe("Archived “Plans för Tuesday”.");
+  expect(labels(w, "t1")).toEqual([[], ["STARRED"]]);
+  const [card] = (await board()).items;
+  expect(card?.actions?.map((each) => [each.id, each.disabled ?? false])).toEqual([
+    ["unstar", false],
+    ["read", true],
+    ["archive", true],
+    ["link", false],
+  ]);
+  await extension.action(T1, "unstar");
+  expect(labels(w, "t1")).toEqual([[], []]);
+  expect((await board()).items).toEqual([]);
+  expect(w.confirms).toEqual([]);
+  expect(w.writes().map((each) => new URL(each.url).pathname.split("/me/")[1])).toEqual([
+    "messages/m2/modify",
+    "threads/t1/modify",
+    "threads/t1/modify",
+    "threads/t1/modify",
+  ]);
+});
+
+test("a menu item Gmail refuses is thrown, for prifly to show", async () => {
+  const w = started();
+  await board();
+  Object.assign(w.gmail.throttle, { status: 500, times: 1 });
+  expect(extension.action(T1, "archive")).rejects.toThrow("Gmail answered 500");
+});
+
+test("gmail_link links the calling session with no card, and unlink takes it off", async () => {
+  const w = started({ sessions: [{ ...ONE, id: "s1" }] });
+  await board();
+  expect(await w.call("gmail_link", { thread_id: "t2" })).toBe(
+    "This session is linked to “Invoice question” from Dana.",
+  );
+  expect(chips(w)["s1"]?.map((each) => each.key)).toEqual([T2]);
+  expect(await w.call("gmail_link", { thread_id: "nope" })).toContain("404");
+  expect(await w.call("gmail_link", { thread_id: "t2", unlink: true })).toContain(
+    "no longer linked",
+  );
+  expect(chips(w)["s1"]).toBeUndefined();
+  expect(w.confirms).toEqual([]);
+  expect(w.writes()).toEqual([]);
+});

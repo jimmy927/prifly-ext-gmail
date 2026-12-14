@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ExtensionModule } from "@prifly/extension-api";
 import * as extension from "../index";
 import manifest from "../prifly-extension.json";
@@ -8,8 +6,6 @@ import { world } from "./world";
 
 // The module is what prifly imports: it must fit the contract as a whole.
 const module: ExtensionModule = extension;
-
-const ROOT = join(import.meta.dir, "..");
 
 let stop: (() => void) | undefined;
 afterEach(() => stop?.());
@@ -33,6 +29,7 @@ test("activate registers the Gmail tools, every one named gmail_*", () => {
     "gmail_trash",
     "gmail_api",
     "gmail_api_docs",
+    "gmail_link",
     "gmail_sign_in",
   ]);
   for (const tool of w.fake.tools()) expect(tool.inputSchema["type"]).toBe("object");
@@ -40,30 +37,23 @@ test("activate registers the Gmail tools, every one named gmail_*", () => {
   expect(typeof module.activate).toBe("function");
 });
 
-test("the module exports only activate: no launcher", () => {
-  expect(Object.keys(extension)).toEqual(["activate"]);
+test("the module answers the launcher and a mail's menu", () => {
+  expect(Object.keys(extension).sort()).toEqual([
+    "action",
+    "activate",
+    "choices",
+    "launch",
+    "launched",
+    "open",
+  ]);
 });
 
-test("the manifest has no launcher and asks for gmail.modify and gmail.send", () => {
-  expect("launch" in manifest).toBe(false);
+test("the manifest has the mail launcher and asks for gmail.modify and gmail.send", () => {
+  expect(manifest.launch.map((each) => [each.id, each.icon])).toEqual([["mail", "gmail"]]);
   expect(manifest.connections.flatMap((each) => each.scopes)).toEqual([
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.send",
   ]);
-});
-
-test("no source file shows a chip, flags the launcher or answers a launch", () => {
-  const sources = readdirSync(ROOT).filter((name) => name.endsWith(".ts"));
-  expect(sources.length).toBeGreaterThan(5);
-  for (const name of sources) {
-    const code = readFileSync(join(ROOT, name), "utf8");
-    expect(`${name}: ${code.match(/\.(show|flag|snoozeOptions)\??\.?\(/)?.[0] ?? ""}`).toBe(
-      `${name}: `,
-    );
-    expect(
-      `${name}: ${code.match(/export\s+(async\s+)?function\s+(choices|open|launch|launched)\b/)?.[0] ?? ""}`,
-    ).toBe(`${name}: `);
-  }
 });
 
 test("stopping makes the tools answer that no account is connected", async () => {

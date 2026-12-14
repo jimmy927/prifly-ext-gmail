@@ -1,0 +1,111 @@
+/**
+ * What the board remembers between runs, in prifly's database (`api.state`):
+ * which mail each session is about, and when the reader last opened the board.
+ */
+
+import type { ExtensionApi, ExtensionSession } from "@prifly/extension-api";
+import { isRecord, list, str } from "./gmail-types";
+
+/**
+ * A mail a session is linked to. The subject and sender are kept with it, so
+ * its chip can be drawn before Gmail has answered, or when it cannot.
+ */
+export type MailLink = { account: string; thread: string; subject: string; from: string };
+
+export type MailState = {
+  /** By session id: its mails, oldest link first. */
+  links: Record<string, MailLink[]>;
+  /** When the board was last opened, in epoch ms: unread mail after it lights the button. */
+  openedAt: number;
+};
+
+const DOC = "mail-board";
+
+/** A mail's key on the board and on a chip: its account and thread. */
+export const mailKey = (account: string, thread: string): string => `${account}/${thread}`;
+
+export function parseKey(key: string): { account: string; thread: string } {
+  const at = key.lastIndexOf("/");
+  return { account: key.slice(0, Math.max(0, at)), thread: key.slice(at + 1) };
+}
+
+/** The state a stored document holds; what is missing or does not read is empty. */
+export function parseState(value: unknown): MailState {
+  const raw = isRecord(value) ? value : {};
+  const links: MailState["links"] = {};
+  for (const [session, given] of Object.entries(isRecord(raw["links"]) ? raw["links"] : {})) {
+    const mails = list(given)
+      .filter(isRecord)
+      .map((each) => ({
+        account: str(each["account"]),
+        thread: str(each["thread"]),
+        subject: str(each["subject"]),
+        from: str(each["from"]),
+      }))
+      .filter((each) => each.account !== "" && each.thread !== "");
+    if (mails.length > 0) links[session] = mails;
+  }
+  const openedAt = raw["openedAt"];
+  return { links, openedAt: typeof openedAt === "number" ? openedAt : 0 };
+}
+
+const sameMail = (one: MailLink, other: { account: string; thread: string }): boolean =>
+  one.thread === other.thread && one.account.toLowerCase() === other.account.toLowerCase();
+
+/** The mail added to the session's, once; linking it again refreshes its subject and sender. */
+export function addLink(state: MailState, session: string, link: MailLink): void {
+  const kept = state.links[session] ?? [];
+  state.links[session] = kept.some((each) => sameMail(each, link))
+    ? kept.map((each) => (sameMail(each, link) ? link : each))
+    : [...kept, link];
+}
+
+/** The mail taken off the session; a session left with none is forgotten. */
+export function removeLink(
+  state: MailState,
+  session: string,
+  mail: { account: string; thread: string },
+): void {
+  const kept = (state.links[session] ?? []).filter((each) => !sameMail(each, mail));
+  if (kept.length === 0) delete state.links[session];
+  else state.links[session] = kept;
+}
+
+/** Whether this prifly keeps extension state; without it there is no board and no chip. */
+export const canRemember = (api: ExtensionApi): boolean =>
+  api.state !== undefined && (api.features?.includes("state") ?? false);
+
+export async function readState(api: ExtensionApi): Promise<MailState> {
+  return parseState(await api.state?.get(DOC));
+}
+
+/** Changes the stored document inside `update`, so two changes at once both hold. */
+export async function changeState(
+  api: ExtensionApi,
+  change: (state: MailState) => void,
+): Promise<MailState> {
+  if (api.state === undefined) throw new Error("This prifly keeps no extension state: update it.");
+  const kept = await api.state.update<unknown>(DOC, (current) => {
+    const next = parseState(current);
+    change(next);
+    return next;
+  });
+  return parseState(kept);
+}
+
+/** The session with this id; null when prifly does not know it. */
+export function sessionOf(api: ExtensionApi, id: string): ExtensionSession | null {
+  if (api.features?.includes("session-lookup")) return api.session(id);
+  return api.sessions().find((each) => each.id === id) ?? null;
+}
+
+/** The sessions linked to this mail. */
+export function sessionsOf(api: ExtensionApi, state: MailState, key: string): ExtensionSession[] {
+  const mail = parseKey(key);
+  return Object.entries(state.links)
+    .filter(([, links]) => links.some((each) => sameMail(each, mail)))
+    .flatMap(([id]) => sessionOf(api, id) ?? []);
+}
+
+export const sessionName = (api: ExtensionApi, id: string): string =>
+  sessionOf(api, id)?.title || id.slice(0, 8);

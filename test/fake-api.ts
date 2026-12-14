@@ -20,6 +20,8 @@ import type {
   ExtensionFetchOptions,
   ExtensionNeedsSignIn,
   ExtensionPickAnswer,
+  ExtensionSession,
+  ExtensionStateApi,
   ExtensionTool,
   ExtensionToolContext,
   LauncherFlag,
@@ -185,12 +187,41 @@ export type FakeChooseMailEdit = (
   spec: ConfirmSpec & { mail: ConfirmMail },
 ) => Promise<{ choice: "draft" | "send"; subject: string; text: string } | null>;
 
+/** `api.state`'s documents in `kept`; like prifly's, what comes back is a copy. Logs are not faked. */
+export function fakeState(kept: Map<string, string>): ExtensionStateApi {
+  let writes: Promise<unknown> = Promise.resolve();
+  const read = (name: string) => {
+    const text = kept.get(name);
+    return text === undefined ? undefined : JSON.parse(text);
+  };
+  const inOrder = <T>(write: () => Promise<T>): Promise<T> => {
+    const next = writes.then(write);
+    writes = next.catch(() => undefined);
+    return next;
+  };
+  const state: Partial<ExtensionStateApi> = {
+    get: async (name) => read(name),
+    set: (name, value) => inOrder(async () => void kept.set(name, JSON.stringify(value))),
+    update: (name, change) =>
+      inOrder(async () => {
+        const next = await change(read(name));
+        kept.set(name, JSON.stringify(next));
+        return next;
+      }),
+  };
+  return state as ExtensionStateApi;
+}
+
 /** A fake `api`; parts left out of `options` are prifly's quiet defaults. */
 export function fakeApi(
   options: {
     connections?: ExtensionConnectionsApi;
     settings?: SettingValues;
     folder?: string;
+    /** What `api.state` holds, and `features` then has "state"; left out, a prifly without it. */
+    state?: Map<string, string>;
+    /** The sessions prifly knows. */
+    sessions?: ExtensionSession[];
     /** Answers `api.confirm`; left out, every confirm is a Cancel. */
     confirm?: (spec: ConfirmSpec) => Promise<boolean>;
     /** Answers `api.chooseMail`, and `features` then has "choose-mail"; left out, a prifly without it. */
@@ -226,8 +257,8 @@ export function fakeApi(
     machines: { report: () => undefined },
     onAction: () => undefined,
     onRent: () => undefined,
-    sessions: () => [],
-    session: () => null,
+    sessions: () => options.sessions ?? [],
+    session: (id) => options.sessions?.find((each) => each.id === id) ?? null,
     log: (event, fields) => void fake.logs.push({ event, fields }),
     folder: options.folder ?? process.cwd(),
     paths: [],
@@ -239,6 +270,12 @@ export function fakeApi(
     dialog: async () => null,
     openUrl: async () => false,
   };
+  if (options.state !== undefined) {
+    Object.assign(api, {
+      features: [...(api.features ?? []), "state"],
+      state: fakeState(options.state),
+    });
+  }
   if (options.chooseMail !== undefined) {
     Object.assign(api, {
       features: [...(api.features ?? []), "choose-mail"],
