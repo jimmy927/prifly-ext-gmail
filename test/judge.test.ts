@@ -256,14 +256,13 @@ test("a thread that cannot be read is left out of this run, not asked about with
   await consider(parts);
   expect(sentOf(judgeAsks(parts.llm)[0]).mails.map((each) => each.mail)).toEqual(["t1"]);
   // it is still due: asked about once its thread reads again
-  parts.gmail.change("t2", (messages) => {
-    messages.push(
-      ...structuredClone(parts.gmail.threads.get("t1") ?? [])
-        .slice(0, 1)
-        .map((each) => ({ ...each, id: "x2", threadId: "t2" })),
-    );
-  });
   expect(logs(parts, "judged")[0]).toMatchObject({ mails: 1, outcome: "ok" });
+  reply(parts.gmail, "t2", { from: "Dana <dana@example.com>", text: "Is the invoice paid?" });
+  parts.clock.advance(3 * MINUTE);
+  await consider(parts);
+  const asks = judgeAsks(parts.llm);
+  expect(asks.length).toBe(2);
+  expect(sentOf(asks[1]).mails.map((each) => each.mail)).toEqual(["t2"]);
 });
 
 test("when no thread can be read nothing is asked, and it is tried again after the wait", async () => {
@@ -395,16 +394,48 @@ test("kept answers are read at the next start, and a mail that left the board is
   expect(Object.keys(kept)).toContain(mailKey(SELF, "t9"));
 });
 
-test("an empty board forgets nothing", async () => {
-  const state = new Map<string, string>();
-  const first = await start({
-    state,
-    reply: bySubject({ "Plans för Tuesday": ["reader", "Answer Ada"] }),
+test("a board that goes empty during a run forgets nothing", async () => {
+  const gate = deferred<void>();
+  const answers = bySubject({
+    "Plans för Tuesday": ["reader", "Answer Ada"],
+    "Something new": ["reader", "Read the news"],
   });
-  await consider(first);
-  first.gmail.threads.clear();
-  await first.mail.refresh(true);
-  first.clock.advance(HOUR);
+  const first = await start({ reply: answers });
   await consider(first);
   expect(first.judge.stored(T1)).toMatchObject({ move: "reader" });
+  addMail(first.gmail, "t9", "Something new", {
+    from: "Eva <eva@example.com>",
+    text: "Hi",
+    labels: ["INBOX", "UNREAD"],
+  });
+  await first.mail.refresh(true);
+  first.llm.reply = async (request) => {
+    await gate.promise;
+    return answers(request);
+  };
+  first.clock.advance(HOUR);
+  await consider(first);
+  expect(judgeAsks(first.llm).length).toBe(2);
+  // the mailbox is read as empty while the ask is out
+  first.gmail.threads.clear();
+  await first.mail.refresh(true);
+  gate.resolve();
+  await settle();
+  expect(first.judge.stored(mailKey(SELF, "t9"))).toMatchObject({ move: "reader" });
+  expect(first.judge.stored(T1)).toMatchObject({ move: "reader" });
+});
+
+test("a failing store does not keep the new colours off the board", async () => {
+  const parts = await start({
+    reply: bySubject({ "Plans för Tuesday": ["reader", "Answer Ada"] }),
+  });
+  const state = parts.fake.api.state;
+  if (state === undefined) throw new Error("no state");
+  state.update = () => Promise.reject(new Error("disk full"));
+  await consider(parts);
+  expect(parts.judge.stored(T1)).toMatchObject({ move: "reader" });
+  expect(parts.llm.changed).toEqual(["mail"]);
+  expect(logs(parts, "judged")).toEqual([{ mails: 2, ms: 0, outcome: "ok" }]);
+  expect(logs(parts, "judgements_not_kept").length).toBe(1);
+  expect(logs(parts, "judge_crashed")).toEqual([]);
 });

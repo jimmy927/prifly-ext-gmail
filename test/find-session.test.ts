@@ -387,7 +387,7 @@ test("on a prifly that cannot ask a model the row is not there, and its id says 
   const llm = fakeLlm();
   started(llm, { has: { llmAsk: false } });
   expect(ids(await mail(T1))).toEqual(["star", "read", "archive", "link"]);
-  expect(extension.action(T1, "find-session")).rejects.toThrow(
+  await expect(extension.action(T1, "find-session")).rejects.toThrow(
     "This prifly cannot ask a model yet: update it.",
   );
   expect(llm.requests).toEqual([]);

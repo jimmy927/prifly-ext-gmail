@@ -83,3 +83,16 @@ test("parseJudgements keeps what is an answer and nothing else", () => {
   expect(parseJudgements(null).size).toBe(0);
   expect(parseJudgements({ answers: 3 }).size).toBe(0);
 });
+
+test("parseJudgements keeps the thread noted with an answer, and reads one without", () => {
+  const kept = parseJudgements({
+    answers: {
+      a: { key: "k", move: "done", line: "Paid", seen: "abc" },
+      b: { key: "k", move: "done", line: "Paid" },
+      c: { key: "k", move: "done", line: "Paid", seen: 7 },
+    },
+  });
+  expect(kept.get("a")?.seen).toBe("abc");
+  expect(kept.get("b")).toEqual({ key: "k", move: "done", line: "Paid" });
+  expect(kept.get("c")).toEqual({ key: "k", move: "done", line: "Paid" });
+});

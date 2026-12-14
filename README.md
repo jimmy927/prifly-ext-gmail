@@ -64,9 +64,10 @@ question to you is red); nothing.
 
 The board never waits for the model. It is drawn with what is known and drawn
 again only when a status changed. A mail is judged again only when a message
-arrives in it, its subject changes or a linked session's status lines change,
+arrives in it, its subject changes or anything a linked session says changes
+(its title, state, snooze, archived flag or status lines),
 and, for a mail with a session, when the day changes (Stockholm time). Starring
-a mail or marking it read asks nothing. Up to 40 mails go in one ask, with at
+a mail or marking it read asks nothing. When a session is linked, the mail keeps its line until the answer for the new facts comes, if no new message has come and no working session or session fact says otherwise. Up to 40 mails go in one ask, with at
 least 2 minutes between asks (10 after a failure, an hour when you have refused
 or no model is set); mails left over are asked about when the wait ends. Both
 columns are judged, and a mail in both is asked about once. Where the model

@@ -268,7 +268,7 @@ test("a menu item Gmail refuses is thrown, for prifly to show", async () => {
   const w = started();
   await board();
   Object.assign(w.gmail.throttle, { status: 500, times: 1 });
-  expect(extension.action(T1, "archive")).rejects.toThrow("Gmail answered 500");
+  await expect(extension.action(T1, "archive")).rejects.toThrow("Gmail answered 500");
 });
 
 test("gmail_link links the calling session with no card, and unlink takes it off", async () => {

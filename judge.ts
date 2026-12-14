@@ -145,7 +145,8 @@ export function createJudge(api: ExtensionApi, options: JudgeOptions): Judge {
   /** Keeps what the model said and draws the board again if that changed a status. */
   const keep = async (at: MailWorld, answered: Map<string, Judged>): Promise<void> => {
     const changed = remember(at, answered);
-    await persist();
+    // Kept in memory already: a store that fails costs only the next start's memory, not the colours.
+    await persist().catch(() => api.log("judgements_not_kept"));
     if (changed && alive(at)) redraw();
   };
 

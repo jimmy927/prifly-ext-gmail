@@ -7,6 +7,7 @@ import {
   briefStatus,
   type Judged,
   mailJudgeKey,
+  mailSeenKey,
   oneLine,
   settledStatus,
   statusOf,
@@ -232,4 +233,66 @@ test("the day is part of the key only for a mail with a session, and by Stockhol
   expect(stockholmDay(late)).toBe("2026-12-14");
   expect(stockholmDay(after)).toBe("2026-12-15");
   expect(key([session()], late)).not.toBe(key([session()], after));
+});
+
+/** An answer given before a session was linked: for other facts, for this very thread. */
+const before = (move: Judged["move"] = "reader", line = "Answer Ada"): Judged => ({
+  key: key([]),
+  move,
+  line,
+  seen: mailSeenKey(face()),
+});
+
+test("the line of an answer stays after a session is linked, until the answer for the new facts", () => {
+  const linked = [session()];
+  expect(statusOf(ACCOUNT, context(linked), before(), NOW)).toEqual({
+    tone: "critical",
+    text: "Answer Ada",
+  });
+  // the answer for the new facts replaces it, and an answer of none clears it
+  const now: Judged = { ...judged(linked, "none", ""), seen: mailSeenKey(face()) };
+  expect(statusOf(ACCOUNT, context(linked), now, NOW)).toBeNull();
+  expect(
+    statusOf(ACCOUNT, context(linked), { ...now, move: "other", line: "Waiting for Ada" }, NOW),
+  ).toEqual({ tone: "warning", text: "Waiting for Ada" });
+});
+
+test("the line of an answer for other facts is dropped when a message arrives or the subject changes", () => {
+  const linked = [session()];
+  const more = face({
+    more: [
+      {
+        id: "m2",
+        labelIds: ["INBOX"],
+        internalDate: "2000",
+        payload: { headers: [{ name: "Subject", value: "Plans" }] },
+      },
+    ],
+  });
+  expect(statusOf(ACCOUNT, { ...context(linked), face: more }, before(), NOW)).toBeNull();
+  const renamed = { ...face(), subject: "Plans, changed" };
+  expect(statusOf(ACCOUNT, { ...context(linked), face: renamed }, before(), NOW)).toBeNull();
+  // starring does not change the thread
+  const starred = { ...face(), starred: true, historyId: "99" };
+  expect(statusOf(ACCOUNT, { ...context(linked), face: starred }, before(), NOW)?.text).toBe(
+    "Answer Ada",
+  );
+});
+
+test("the line of an answer for other facts never wins over a working session or the sessions' own facts", () => {
+  const working = [session({ state: "working" })];
+  expect(statusOf(ACCOUNT, context(working), before(), NOW)).toEqual({
+    tone: "info",
+    text: "Being worked on",
+  });
+  const asks = [session({ asksYou: true })];
+  expect(statusOf(ACCOUNT, context(asks), before("other", "Waiting for Ada"), NOW)).toEqual({
+    tone: "critical",
+    text: "Waiting for you",
+  });
+});
+
+test("an answer kept by an older version, with no thread noted, is not shown for other facts", () => {
+  const { seen: _seen, ...old } = before();
+  expect(statusOf(ACCOUNT, context([session()]), old, NOW)).toBeNull();
 });

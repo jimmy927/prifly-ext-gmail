@@ -13,7 +13,13 @@ export function parseJudgements(value: unknown): Map<string, Judged> {
     const { key, move, line } = entry;
     if (typeof key !== "string" || typeof line !== "string") continue;
     if (!MOVES.includes(move as Move)) continue;
-    kept.set(mail, { key, move: move as Move, line });
+    const { seen } = entry;
+    kept.set(mail, {
+      key,
+      move: move as Move,
+      line,
+      ...(typeof seen === "string" ? { seen } : {}),
+    });
   }
   return kept;
 }

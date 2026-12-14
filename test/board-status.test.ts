@@ -236,7 +236,7 @@ test("the menu of a mail with no session has Find its session above Link to sess
   ]);
 });
 
-test("a mail's second message arriving makes the model be asked about it again, not before the wait", async () => {
+test("a new message in a mail does not make the model be asked again before the wait is over", async () => {
   const llm = fakeLlm(bySubject({}));
   const w = started(llm);
   await board();
@@ -250,5 +250,19 @@ test("a mail's second message arriving makes the model be asked about it again, 
   await board();
   await Bun.sleep(10);
   // two minutes between asks: it is the timer's job, not this board's
+  expect(judgeAsks(llm).length).toBe(1);
+});
+
+test("linking a session keeps the mail's line until the answer for the new facts comes", async () => {
+  const llm = fakeLlm(bySubject({ "Plans för Tuesday": ["reader", "Answer Ada about Tuesday"] }));
+  started(llm);
+  await board();
+  await until(() => llm.changed.length === 1);
+  expect(statusOf((await board()).items, T1)?.text).toBe("Answer Ada about Tuesday");
+  await extension.action(T1, "link", { sessionId: ONE.id });
+  // the session changes the key, and the wait keeps the new ask away: the line stays
+  const after = (await board()).items.find((each) => each.key === T1);
+  expect(after?.started).toBe(true);
+  expect(after?.status).toEqual({ tone: "critical", text: "Answer Ada about Tuesday" });
   expect(judgeAsks(llm).length).toBe(1);
 });

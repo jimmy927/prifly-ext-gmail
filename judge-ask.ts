@@ -15,6 +15,7 @@ import {
   type Judged,
   type MailContext,
   mailJudgeKey,
+  mailSeenKey,
   settledStatus,
   statusOf,
 } from "./mail-status";
@@ -148,7 +149,7 @@ export async function askModel(
   if (parsed === null) return { outcome: "bad-answer", answered };
   for (const { context, key } of read) {
     const said = parsed.get(context.face.thread) ?? { move: "none" as const, line: "" };
-    answered.set(context.key, { key, ...said });
+    answered.set(context.key, { key, ...said, seen: mailSeenKey(context.face) });
   }
   return { outcome: "ok", answered };
 }

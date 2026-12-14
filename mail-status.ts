@@ -18,7 +18,17 @@ export type Move = "reader" | "other" | "working" | "done" | "none";
 export const MOVES: readonly Move[] = ["reader", "other", "working", "done", "none"];
 
 /** The model's answer for one mail, with the key of the facts it was given. */
-export type Judged = { key: string; move: Move; line: string };
+export type Judged = {
+  key: string;
+  move: Move;
+  line: string;
+  /**
+   * What the thread was when it was asked about (`mailSeenKey`): while the
+   * thread is the same, the line stays on the mail after its facts changed, until
+   * the new answer comes. Absent in an answer kept by an older version.
+   */
+  seen?: string;
+};
 
 /** A line on the board is one line, at most this long. */
 export const LINE_MAX = 80;
@@ -208,6 +218,12 @@ export function mailJudgeKey(
   return createHash("sha1").update(text).digest("hex").slice(0, 20);
 }
 
+/** The thread as it stands: its last message, how many there are, its subject. Nothing of the sessions. */
+export function mailSeenKey(face: MailFace): string {
+  const text = JSON.stringify([face.thread, face.last, face.messages, face.subject]);
+  return createHash("sha1").update(text).digest("hex").slice(0, 20);
+}
+
 /** A mail on the board and the sessions linked to it, as the status needs them. */
 export type MailContext = { key: string; face: MailFace; sessions: ExtensionSession[] };
 
@@ -224,7 +240,9 @@ export function contextOf(
 /**
  * Whose move a mail is, or null when nothing says. In order: a session
  * working on it, the model's answer for exactly these facts, and then what
- * the sessions themselves say.
+ * the sessions themselves say. Last, while the thread is unchanged, the line
+ * of an answer given for other facts (a session was linked since, say): it
+ * stays until the new answer comes, and never wins over the rest.
  */
 export function statusOf(
   account: string,
@@ -234,12 +252,14 @@ export function statusOf(
 ): LaunchStatus | null {
   const settled = settledStatus(context.sessions);
   if (settled !== null) return settled;
-  if (
+  const current =
     stored !== undefined &&
-    stored.key === mailJudgeKey(account, context.face, context.sessions, now)
-  ) {
+    stored.key === mailJudgeKey(account, context.face, context.sessions, now);
+  if (current) {
     const judged = statusOfMove(stored.move, stored.line);
     if (judged !== null) return judged;
   }
-  return briefStatus(context.sessions, now);
+  const said = briefStatus(context.sessions, now);
+  if (said !== null || current || stored === undefined) return said;
+  return stored.seen === mailSeenKey(context.face) ? statusOfMove(stored.move, stored.line) : null;
 }
