@@ -104,4 +104,17 @@ export function withNames(gmail: FakeGmail): void {
     { id: "m100", from: "Anna Berg <anna@example.com>", to: `Jimmy <${SELF}>`, body: "One." },
     { id: "m101", from: "Per Karlsson <per@example.com>", to: `Jimmy <${SELF}>`, body: "Two." },
   );
+  // Göran Persson's name only as an address or link in the body, or as the display name of a sender.
+  put("t11", {
+    id: "m110",
+    from: "Göran Persson <goran@example.com>",
+    to: `Jimmy <${SELF}>`,
+    body: "Write to goran.persson@example.com or see https://linkedin.com/in/goran and example.com/goran.\nRegards, Ulrika Holm",
+  });
+  put("t12", {
+    id: "m120",
+    from: "goran.persson@example.com <goran.persson@example.com>",
+    to: `Jimmy <${SELF}>`,
+    body: "Hi.",
+  });
 }

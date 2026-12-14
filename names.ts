@@ -38,6 +38,24 @@ const displayNames = (value: string): string[] =>
     .map((box) => decodeEncodedWords(box.name))
     .filter((each) => each !== "");
 
+/**
+ * Text as evidence: addresses, links and bare domains with paths ("example.com/goran")
+ * are never a written name, so they go before the words are read. `cleaned` only
+ * handles what starts with a scheme or `www.`, and is left as it is for the scan.
+ */
+const prose = (text: string): string =>
+  cleaned(
+    text
+      .replace(/[^\s<>()[\]]*@[^\s<>()[\]]+/g, " ")
+      .replace(/[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}(?![\p{L}\p{N}])(?:\/\S*)?/gu, " "),
+  );
+
+/** Display names as evidence: one that is only an address is none. */
+const evidenceNames = (value: string): string[] =>
+  displayNames(value)
+    .map(prose)
+    .filter((each) => each.trim() !== "");
+
 /** Text parts of a payload that are not attachments, plain and HTML apart. */
 function textParts(part: Part, into: { plain: string[]; html: string[] }): void {
   if (part.filename === "" && part.body.data !== "") {
@@ -115,19 +133,21 @@ const byReader = (message: GmailMessage, self: string): boolean =>
  */
 export function messageEvidence(message: GmailMessage, self: string): string[] {
   const header = (name: string) => headerValue(message.payload.headers, name);
-  const texts = displayNames(header("From"));
+  const texts = evidenceNames(header("From"));
   if (byReader(message, self)) return texts;
   return [
     ...texts,
-    ...displayNames(header("To")),
-    ...displayNames(header("Cc")),
-    ownBody(message.payload),
+    ...evidenceNames(header("To")),
+    ...evidenceNames(header("Cc")),
+    prose(ownBody(message.payload)),
   ];
 }
 
 /** The From display names of a whole thread: what a reply or forward has as evidence unasked. */
 export function threadSenders(thread: GmailThread): string[] {
-  return thread.messages.flatMap((each) => displayNames(headerValue(each.payload.headers, "From")));
+  return thread.messages.flatMap((each) =>
+    evidenceNames(headerValue(each.payload.headers, "From")),
+  );
 }
 
 // ----------------------------------------------------------------- matching

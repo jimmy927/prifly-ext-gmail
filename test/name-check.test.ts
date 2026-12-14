@@ -405,3 +405,25 @@ test("Surname, First evidence, a not_names word and a greeting do not break a fu
   expect(await reply("Hello Kerstin Ek")).toStartWith(draft);
   expect(await reply("Kerstin and Ek")).toStartWith(draft);
 });
+
+test("an address, a link or a bare domain is no written name, in a mail source or as a sender", async () => {
+  const w = started({ choose: "draft" });
+  const send = (names: unknown[], body: string) =>
+    w.callAsIs("gmail_send", { to: "x@example.com", subject: "Hej", body, names });
+  for (const id of ["t11", "t12"]) {
+    const answer = await send([named("Goran", id)], "Hej Goran");
+    expect(answer).toStartWith("Not done: ");
+    expect(answer).toContain('"Goran" is not in mail');
+  }
+  untouched(w);
+  // The display name is evidence, and so is ordinary text in the same body.
+  const fine = await send(
+    [named("Göran", "t11"), named("Ulrika Holm", "t11")],
+    "Hej Göran och Ulrika Holm",
+  );
+  expect(fine).toStartWith("The reader saved it as a draft: ");
+  // A sender that is only an address gives nothing automatically in a reply.
+  const reply = await w.callAsIs("gmail_reply", { thread_id: "t12", body: "Hej Goran", names: [] });
+  expect(reply).toContain('"Goran"');
+  expect(w.gmail.drafts.size).toBe(1);
+});
