@@ -12,11 +12,29 @@ import { isRecord, list, str } from "./gmail-types";
  */
 export type MailLink = { account: string; thread: string; subject: string; from: string };
 
+/** A thread a session waits for a reply in, with the messages that were there when it began. */
+export type WaitThread = { account: string; thread: string; subject: string; known: string[] };
+
+/**
+ * A session snoozed until somebody replies in its mail. `until` is the end of
+ * the snooze it set (epoch ms) and `label` the words it gave it; `signedOut`
+ * says the label is now the one that tells Gmail needs a sign-in.
+ */
+export type Wait = {
+  session: string;
+  until: number;
+  label: string;
+  signedOut: boolean;
+  threads: WaitThread[];
+};
+
 export type MailState = {
   /** By session id: its mails, oldest link first. */
   links: Record<string, MailLink[]>;
   /** When the board was last opened, in epoch ms: unread mail after it lights the button. */
   openedAt: number;
+  /** The sessions asleep until a reply. */
+  waits: Wait[];
 };
 
 const DOC = "mail-board";
@@ -27,6 +45,32 @@ export const mailKey = (account: string, thread: string): string => `${account}/
 export function parseKey(key: string): { account: string; thread: string } {
   const at = key.lastIndexOf("/");
   return { account: key.slice(0, Math.max(0, at)), thread: key.slice(at + 1) };
+}
+
+function parseWait(value: unknown): Wait | null {
+  const raw = isRecord(value) ? value : {};
+  const threads = list(raw["threads"])
+    .filter(isRecord)
+    .map((each) => ({
+      account: str(each["account"]),
+      thread: str(each["thread"]),
+      subject: str(each["subject"]),
+      known: list(each["known"])
+        .map(str)
+        .filter((id) => id !== ""),
+    }))
+    .filter((each) => each.account !== "" && each.thread !== "");
+  const until = raw["until"];
+  const session = str(raw["session"]);
+  if (session === "" || threads.length === 0) return null;
+  if (typeof until !== "number" || !Number.isFinite(until)) return null;
+  return {
+    session,
+    until,
+    label: str(raw["label"]),
+    signedOut: raw["signedOut"] === true,
+    threads,
+  };
 }
 
 /** The state a stored document holds; what is missing or does not read is empty. */
@@ -46,7 +90,8 @@ export function parseState(value: unknown): MailState {
     if (mails.length > 0) links[session] = mails;
   }
   const openedAt = raw["openedAt"];
-  return { links, openedAt: typeof openedAt === "number" ? openedAt : 0 };
+  const waits = list(raw["waits"]).flatMap((each) => parseWait(each) ?? []);
+  return { links, openedAt: typeof openedAt === "number" ? openedAt : 0, waits };
 }
 
 const sameMail = (one: MailLink, other: { account: string; thread: string }): boolean =>

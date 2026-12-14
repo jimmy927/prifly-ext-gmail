@@ -2,7 +2,7 @@
   "id": "gmail",
   "name": "Gmail",
   "description": "Your unread and starred Gmail in prifly: start a session from a mail and keep the mail on that session. Every session can also search, read, draft, send, label, archive and trash Gmail, each change after your confirm.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "main": "index.ts",
   "prompt": "prompt.md",
   "connections": [
@@ -44,6 +44,13 @@
       "type": "number",
       "default": 120,
       "min": 60
+    }
+  ],
+  "snooze": [
+    {
+      "id": "reply",
+      "label": "Until reply",
+      "icon": "gmail"
     }
   ],
   "launch": [
