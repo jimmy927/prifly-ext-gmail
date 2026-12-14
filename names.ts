@@ -4,249 +4,27 @@
  * written source that is not dictation, or the mail never reaches the
  * reader's card.
  *
- * Pure parts: reading the `names` and `not_names` arguments, the evidence a
- * message gives, matching a name against it, and finding the capitalised
- * words a mail leaves uncovered. `checkMailNames` fetches the mail sources
+ * Pure parts: the evidence a message gives, matching a name against it, and
+ * finding the capitalised words and full names a mail leaves uncovered. `checkMailNames` fetches the mail sources
  * and answers the problems in one text, or null when the mail may be shown.
  */
 
 import { failureText, type GmailClient } from "./gmail";
 import type { GmailMessage, GmailThread, Part } from "./gmail-types";
 import { decodeEncodedWords, headerValue, htmlToText, parseAddresses } from "./mime";
+import { type NameEntry, parseNameArgs } from "./name-args";
+import {
+  capitalisedRuns,
+  capitalisedWords,
+  cleaned,
+  close,
+  forms,
+  normal,
+  type Token,
+  tokenise,
+  UPPER,
+} from "./name-words";
 import type { Args } from "./tool-kit";
-
-/** Where a name was written down, other than in dictation. */
-export type NameSource =
-  | { kind: "mail"; id: string }
-  | { kind: "other"; where: string }
-  | { kind: "reader" };
-
-export type NameEntry = { name: string; source: NameSource };
-
-const NAME_SOURCES = `{ kind: "mail", id } (a thread or message id of this mailbox, which the tool opens and checks), { kind: "other", where } (a written source outside the mailbox: say exactly which HubSpot record, calendar event, LinkedIn profile or web page), or { kind: "reader" } (the reader picked or typed this spelling in answer to a question about it, never a dictated message)`;
-
-export const NAMES_PROPERTY = {
-  type: "array",
-  description: `Every first name and surname in the mail (greeting, body, subject, recipients), each with its written source; [] when the mail has no names. Dictation is never a source. A source is ${NAME_SOURCES}.`,
-  items: {
-    type: "object",
-    properties: {
-      name: { type: "string", description: 'The name as written, e.g. "Anna Svensson".' },
-      source: {
-        type: "object",
-        properties: {
-          kind: { type: "string", enum: ["mail", "other", "reader"] },
-          id: { type: "string", description: 'For kind "mail": the thread or message id.' },
-          where: {
-            type: "string",
-            description: 'For kind "other": exactly which record, event, profile or page.',
-          },
-        },
-        required: ["kind"],
-        additionalProperties: false,
-      },
-    },
-    required: ["name", "source"],
-    additionalProperties: false,
-  },
-};
-
-export const NOT_NAMES_PROPERTY = {
-  type: "array",
-  items: { type: "string" },
-  description:
-    "Capitalised words in the mail that are not people's names: companies, products, places, German nouns. Never a person's name.",
-};
-
-/** Weekdays and months in Swedish, English and German (and short forms): never names. */
-const CALENDAR_WORDS = new Set(
-  [
-    "monday mon tuesday tue tues wednesday wed thursday thu thur thurs friday fri saturday sat sunday sun",
-    "måndag mån tisdag tis onsdag ons torsdag tors fredag fre lördag lör söndag sön",
-    "montag dienstag mittwoch donnerstag freitag samstag sonnabend sonntag",
-    "january jan february feb march mar april apr may june jun july jul august aug september sep sept october oct november nov december dec",
-    "januari februari mars maj juni juli augusti oktober",
-    "januar märz mai dezember",
-  ]
-    .join(" ")
-    .split(" "),
-);
-
-/**
- * Function words, greetings and sign-offs in Swedish, English and German. They
- * are skipped only where a sentence or line starts (and in the run of such
- * words after it, as in "Guten Morgen" or "Best Regards"), so a name after a
- * greeting or one that starts a sentence is still checked.
- */
-export const FUNCTION_WORDS = new Set(
-  [
-    // English
-    "the a an i and but or so if in on at to for of it is this that these those we you he she they there here as by with from my our your their please also just thanks thank yes no ok okay sure when what how why who where which will can could would should do does did have has are was were be been not let let's now then after before again all any some hi hello hey bye goodbye see dear best kind regards sincerely cheers greetings welcome unfortunately however finally first second also meanwhile otherwise today tomorrow yesterday",
-    // Swedish
-    "jag vi du ni han hon det den de en ett och men att om på för med som är var har kan ska vill tack hej hallå tjena ja nej här där när hur vad vem vilken också bara nu sedan så eller mycket kära bästa vänliga hälsningar mvh hälsning ha god goda trevlig trevliga idag imorgon igår tyvärr dock",
-    // German
-    "ich wir sie er es der die das ein eine und aber oder dass mit für ist war hat kann bitte danke hallo liebe lieber guten tag morgen abend sehr viele grüße gruß freundliche vielen dank ja nein hier wenn wie was wer auch nur jetzt dann im auf zu von leider heute gestern",
-  ]
-    .join(" ")
-    .split(" "),
-);
-
-const WORD = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu;
-const UPPER = /^\p{Lu}/u;
-const HAS_DIGIT = /\p{N}/u;
-
-const normal = (word: string): string => word.normalize("NFC").toLowerCase().replace(/’/g, "'");
-
-type Token = { word: string; norm: string; gap: Gap; sentenceStart: boolean };
-/** What lies between a token and the one before it. */
-type Gap = "start" | "space" | "comma" | "break";
-
-function tokenise(text: string): Token[] {
-  const out: Token[] = [];
-  let prevEnd = 0;
-  for (const found of text.matchAll(WORD)) {
-    const word = found[0];
-    const between = text.slice(prevEnd, found.index);
-    let gap: Gap = "break";
-    if (out.length === 0) gap = "start";
-    else if (/^[ \t]+$/.test(between)) gap = "space";
-    else if (/^,[ \t]*$/.test(between)) gap = "comma";
-    out.push({
-      word,
-      norm: normal(word),
-      gap,
-      sentenceStart: out.length === 0 || /[.!?\r\n]/.test(between),
-    });
-    prevEnd = found.index + word.length;
-  }
-  return out;
-}
-
-/** Text with the parts that are never names taken out: URLs, addresses and `[image:...]` markers. */
-function cleaned(text: string): string {
-  return text
-    .replace(/\[image:[^\]\r\n]*\]/gi, " ")
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ")
-    .replace(/mailto:\S+/gi, " ")
-    .replace(/[\w.+%-]+@[\w-]+(?:\.[\w-]+)+/g, " ");
-}
-
-/** The forms a word can be covered as: itself, and without a genitive ending. */
-function forms(norm: string): string[] {
-  const out = [norm];
-  if (/'s$/.test(norm)) out.push(norm.slice(0, -2));
-  if (/s$/.test(norm)) out.push(norm.slice(0, -1));
-  return out;
-}
-
-/**
- * The capitalised words of a mail's text that could be names, as written.
- * `display` is a display name: nothing is skipped there but words with
- * digits and calendar words, and an all-caps word counts.
- */
-export function capitalisedWords(text: string, display = false): string[] {
-  const found: string[] = [];
-  let inRun = false;
-  for (const token of tokenise(cleaned(text))) {
-    const { word, norm } = token;
-    if (HAS_DIGIT.test(word) || !UPPER.test(word) || CALENDAR_WORDS.has(norm)) {
-      inRun = false;
-      continue;
-    }
-    if (display) {
-      found.push(word);
-      continue;
-    }
-    if (word === word.toUpperCase()) continue;
-    const functional = FUNCTION_WORDS.has(norm);
-    if (functional && (token.sentenceStart || inRun)) {
-      inRun = true;
-      continue;
-    }
-    inRun = false;
-    found.push(word);
-  }
-  return found;
-}
-
-/** Edit distance between two short words. */
-function distance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(
-        (row[j] ?? 0) + 1,
-        (next[j - 1] ?? 0) + 1,
-        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    row = next;
-  }
-  return row[b.length] ?? 0;
-}
-
-const close = (a: string, b: string): boolean =>
-  a !== b && distance(a, b) <= (Math.min(a.length, b.length) <= 4 ? 1 : 2);
-
-// ---------------------------------------------------------------- arguments
-
-export type NameArgs = { entries: NameEntry[]; notNames: string[] };
-
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-
-const filled = (value: unknown): value is string =>
-  typeof value === "string" && value.trim() !== "";
-
-/** One entry of `names`, or what is wrong with it. */
-function parseEntry(each: unknown, at: number): NameEntry | string {
-  const label = `names[${at}]`;
-  const entry = asRecord(each);
-  if (entry === null) return `${label} is not an object { name, source }`;
-  const name = entry["name"];
-  if (!filled(name) || tokenise(name).length === 0) return `${label} has no name`;
-  const source = asRecord(entry["source"]);
-  if (source === null) return `${label} (${name}) has no source`;
-  const kind = source["kind"];
-  const id = source["id"];
-  const where = source["where"];
-  if (kind === "mail" && filled(id)) return { name: name.trim(), source: { kind, id: id.trim() } };
-  if (kind === "other" && filled(where)) {
-    return { name: name.trim(), source: { kind, where: where.trim() } };
-  }
-  if (kind === "reader") return { name: name.trim(), source: { kind } };
-  if (kind === "mail") return `${label} (${name}): a mail source needs the thread or message id`;
-  if (kind === "other") {
-    return `${label} (${name}): an "other" source needs \`where\`, saying exactly which record, event, profile or page`;
-  }
-  return `${label} (${name}): source.kind must be "mail", "other" or "reader"`;
-}
-
-/** Reads `names` and `not_names`, or says every way they are malformed. */
-export function parseNameArgs(args: Args): NameArgs | string {
-  const problems: string[] = [];
-  const entries: NameEntry[] = [];
-  const given = args["names"];
-  if (!Array.isArray(given)) {
-    problems.push(
-      "`names` is required: an array of { name, source }, [] when the mail has no names",
-    );
-  } else {
-    given.forEach((each, at) => {
-      const parsed = parseEntry(each, at);
-      if (typeof parsed === "string") problems.push(parsed);
-      else entries.push(parsed);
-    });
-  }
-  const notGiven = args["not_names"] ?? [];
-  const valid = Array.isArray(notGiven) && notGiven.every((each) => typeof each === "string");
-  if (!valid) problems.push("`not_names` must be an array of strings");
-  if (problems.length > 0) return `Not done: ${problems.join("; ")}.`;
-  return { entries, notNames: notGiven as string[] };
-}
 
 // ----------------------------------------------------------------- evidence
 
@@ -497,6 +275,38 @@ function uncoveredProblem(
 }
 
 /**
+ * The full names a mail writes whose words are each known but never together:
+ * each run of two or more adjacent capitalised words must occur whole (or as
+ * "Surname, First", the last word possibly in the genitive) inside one
+ * covering text, a `names` entry or a From display name of the thread.
+ */
+function recombinedNames(
+  words: { prose: string[]; people: string[] },
+  stop: Set<string>,
+  covered: Set<string>,
+  texts: string[],
+): string | null {
+  const known = texts.map(tokenise);
+  const found = new Map<string, string>();
+  const runs = [
+    ...words.prose.flatMap((text) => capitalisedRuns(text, false, stop)),
+    ...words.people.flatMap((text) => capitalisedRuns(text, true, stop)),
+  ];
+  for (const run of runs) {
+    if (!run.every((token) => forms(token.norm).some((form) => covered.has(form)))) continue;
+    const last = run[run.length - 1] as Token;
+    const together = forms(last.norm).some((form) =>
+      known.some((text) => occurs([...run.slice(0, -1), { ...last, norm: form }], text)),
+    );
+    if (!together)
+      found.set(run.map((token) => token.norm).join(" "), run.map((t) => t.word).join(" "));
+  }
+  if (found.size === 0) return null;
+  const listed = [...found.values()].map((each) => `"${each}"`).join(", ");
+  return `these full names are made of words that are each known but not together as one name in any single source: ${listed}. Give each full name a written source of its own in \`names\``;
+}
+
+/**
  * Checks every first name and surname of a mail. Null when the mail may be
  * shown; else the "Not done: ..." text listing every problem at once.
  * `thread` is the thread a reply or forward answers: its From display names
@@ -513,16 +323,17 @@ export async function checkMailNames(
   if (typeof parsed === "string") return parsed;
   const words = mailWordsOf(mail);
   const covered = new Set<string>();
-  const given = [
-    ...parsed.notNames,
-    ...parsed.entries.map((each) => each.name),
-    ...(thread === undefined ? [] : threadSenders(thread)),
-  ];
+  const senders = thread === undefined ? [] : threadSenders(thread);
+  const given = [...parsed.notNames, ...parsed.entries.map((each) => each.name), ...senders];
   for (const text of given) for (const token of tokenise(text)) covered.add(token.norm);
+  const stop = new Set(parsed.notNames.flatMap((each) => tokenise(each).map((t) => t.norm)));
 
   const problems = await verify(client, self, parsed.entries, words.present);
   const uncovered = uncoveredProblem(words, covered);
   if (uncovered !== null) problems.push(uncovered);
+  const together = [...parsed.entries.map((each) => each.name), ...senders];
+  const recombined = recombinedNames(words, stop, covered, together);
+  if (recombined !== null) problems.push(recombined);
   if (problems.length === 0) return null;
   return `Not done: ${problems.join("; ")}. Nothing was shown to the reader. Fix everything above and call again.`;
 }

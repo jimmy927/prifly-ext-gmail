@@ -142,6 +142,8 @@ greetings and sign-offs in `FUNCTION_WORDS` (`names.ts`), so a name after
 "Hej" or one that starts a sentence is still caught. A listed name that is in
 no text is ignored. What the reader edits on the card is not checked.
 
+Full names must belong together: each run of two or more adjacent capitalised words (spaces only; `not_names` words and skipped words end a run) in the prose or a passed display name must occur whole, or as "Surname, First", inside one `names` entry or one From display name of the answered thread (a genitive on the last word is allowed). "Anna Karlsson" is refused when only "Anna Berg" and "Per Karlsson" are known. English contractions (I'll, it's, don't) are not names. Weekday and month words are skipped everywhere, so "Jan" and "Maj" as first names pass unchecked.
+
 ### Markdown is refused
 
 A mail is plain text or HTML, and no mail client draws Markdown. Without `html`,
@@ -209,7 +211,8 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `link-tool.ts` | `gmail_link` |
 | `tools.ts` | Every tool, and the reads: search, thread, labels |
 | `compose-tools.ts`, `compose-shared.ts` | Drafts, send, reply, forward, and what they share |
-| `names.ts` | The name check: the `names` and `not_names` arguments, what a mail source proves, and the capitalised words a mail leaves uncovered |
+| `names.ts` | The name check: what a mail source proves, and the words and full names a mail leaves uncovered |
+| `name-args.ts`, `name-words.ts` | The `names` and `not_names` arguments; the capitalised words and runs of them in a text |
 | `change-tools.ts` | Labels, archive, mark read or unread, trash |
 | `api-tools.ts`, `discovery.ts` | `gmail_api`, and `gmail_api_docs` over Gmail's discovery document |
 | `tool-kit.ts` | Arguments, the connection, and the confirm card every write waits for |

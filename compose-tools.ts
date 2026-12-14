@@ -35,7 +35,8 @@ import {
   readMessage,
   replyEnvelope,
 } from "./mime";
-import { checkMailNames, NAMES_PROPERTY, NOT_NAMES_PROPERTY } from "./names";
+import { NAMES_PROPERTY, NOT_NAMES_PROPERTY } from "./name-args";
+import { checkMailNames } from "./names";
 import {
   ATTACHMENTS_PROPERTY,
   BODY_PROPERTY,

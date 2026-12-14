@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { GmailClient } from "../gmail";
 import type { GmailMessage, Part } from "../gmail-types";
-import { capitalisedWords, checkMailNames, ownText, parseNameArgs } from "../names";
+import { parseNameArgs } from "../name-args";
+import { capitalisedWords } from "../name-words";
+import { checkMailNames, ownText } from "../names";
 import { b64 } from "./fake-gmail";
 
 const SELF = "me@example.com";
@@ -171,4 +173,16 @@ test("parseNameArgs reads every entry and names every malformed one", () => {
   expect(bad).toContain('names[2] (B): source.kind must be "mail", "other" or "reader"');
   expect(bad).toContain('names[3] (C): an "other" source needs `where`');
   expect(bad).toContain("`not_names` must be an array of strings");
+});
+
+test("English contractions are no names, but Anna's and O'Brien still are found", () => {
+  for (const apostrophe of ["'", "\u2019"]) {
+    const text = `Hello,\nI${apostrophe}ll send it tomorrow, and I${apostrophe}m free. It${apostrophe}s fine. We${apostrophe}re set. Don${apostrophe}t worry. Here${apostrophe}s the plan. Also I${apostrophe}d like Anna${apostrophe}s help and O${apostrophe}Brien${apostrophe}s too.`;
+    expect(capitalisedWords(text).map((each) => each.replaceAll("\u2019", "'"))).toEqual([
+      "Anna's",
+      "O'Brien's",
+    ]);
+  }
+  // A name that is a function word is still caught after a greeting.
+  expect(capitalisedWords("Hi Will,\nHej Can")).toEqual(["Will", "Can"]);
 });

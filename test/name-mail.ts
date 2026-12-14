@@ -98,4 +98,10 @@ export function withNames(gmail: FakeGmail): void {
     labels: ["DRAFT"],
     body: "Dear Zebediah Quux,",
   });
+  // Two people whose first names and surnames can be wrongly recombined.
+  put(
+    "t10",
+    { id: "m100", from: "Anna Berg <anna@example.com>", to: `Jimmy <${SELF}>`, body: "One." },
+    { id: "m101", from: "Per Karlsson <per@example.com>", to: `Jimmy <${SELF}>`, body: "Two." },
+  );
 }

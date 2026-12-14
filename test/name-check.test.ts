@@ -140,8 +140,10 @@ for (const [tool, args] of TOOLS) {
       names: [named("Pär Öberg", "m51"), named("Kerstin Ek", "t4")],
     });
     expect(answer).toStartWith("The reader saved it as a draft: ");
+    const before = w.writes().length;
     const wrong = await call(w, "Hej Eva Nord", { names: [named("Eva Nord", "m51")] });
     expect(wrong).toContain('"Eva Nord" is not in mail m51');
+    expect(w.writes().length).toBe(before);
   });
 
   test(`${tool}: an unreadable source is refused, never taken as verified`, async () => {
@@ -211,17 +213,18 @@ for (const [tool, args] of TOOLS) {
     shown(w, answer);
   });
 
-  test(`${tool}: the visible text of the html is scanned`, async () => {
-    if (tool === "gmail_forward") return;
-    const w = started();
-    const answer = await call(w, "Hello", {
-      html: '<p>Hello <b>Kalle</b></p><a href="https://example.com/Zorro">link</a>',
-      names: [],
+  // A forward has no html: its note is plain text.
+  if (tool !== "gmail_forward")
+    test(`${tool}: the visible text of the html is scanned`, async () => {
+      const w = started();
+      const answer = await call(w, "Hello", {
+        html: '<p>Hello <b>Kalle</b></p><a href="https://example.com/Zorro">link</a>',
+        names: [],
+      });
+      expect(answer).toContain('"Kalle"');
+      expect(answer).not.toContain("Zorro");
+      untouched(w);
     });
-    expect(answer).toContain('"Kalle"');
-    expect(answer).not.toContain("Zorro");
-    untouched(w);
-  });
 
   test(`${tool}: the reader's own edits on the card are not checked`, async () => {
     const w = started({
@@ -273,8 +276,10 @@ for (const [tool, args] of TOOLS) {
       const w = started({ choose: "draft" });
       const answer = await call(w, "Hej Ada Lovelace och Bob", { names: [] });
       expect(answer).toStartWith("The reader saved it as a draft: ");
+      const before = w.writes().length;
       const other = await call(w, "Hej Dana", { names: [] });
       expect(other).toContain('"Dana"');
+      expect(w.writes().length).toBe(before);
     });
   }
 }
@@ -302,6 +307,7 @@ test("gmail_forward scans the session's note, never the forwarded text", async (
   });
   expect(refused).toContain('"Kalle"');
   expect(refused).toContain('"Anka"');
+  expect(w.gmail.sent.length).toBe(2);
 });
 
 test("a reply's inherited recipients and subject are not scanned", async () => {
@@ -337,4 +343,65 @@ test("a name written with other diacritics than the source is refused", async ()
   expect(answer).toContain('"Pär Oberg" is not in mail m51');
   expect(answer).toContain('"Öberg"');
   untouched(w);
+});
+
+test("a recombined full name is refused in a reply, though each word is known from the thread", async () => {
+  const w = started({ choose: "draft" });
+  const reply = (body: string) => w.callAsIs("gmail_reply", { thread_id: "t10", body, names: [] });
+  const refused = await reply("Hej Anna Karlsson, tack.");
+  expect(refused).toStartWith("Not done: ");
+  expect(refused).toContain('"Anna Karlsson"');
+  expect(refused).toContain("not together as one name");
+  untouched(w);
+  const both = await reply("Hej Anna Karlsson, Per Berg och Maryam.");
+  expect(both).toContain('"Anna Karlsson", "Per Berg"');
+  expect(both).toContain('"Maryam"');
+  for (const fine of [
+    "Hej Anna Berg",
+    "Hej Per Karlsson och Anna Berg",
+    "Hej Anna, hej Karlsson",
+    "Anna Bergs bil",
+    "Hej Anna.\nKarlsson sa nej.",
+  ]) {
+    expect(await reply(fine)).toStartWith("The reader saved it as a draft: ");
+  }
+});
+
+test("a recombined full name is refused in a new mail with two names entries", async () => {
+  const w = started();
+  const names = [asked("Anna Berg"), asked("Per Karlsson")];
+  const refused = await w.callAsIs("gmail_send", {
+    to: "x@example.com",
+    subject: "Hej",
+    body: "Hej Anna Karlsson",
+    names,
+  });
+  expect(refused).toContain('"Anna Karlsson"');
+  const inRecipient = await w.callAsIs("gmail_new_draft", {
+    to: "Per Berg <x@example.com>",
+    subject: "Hej",
+    body: "Hej",
+    names,
+  });
+  expect(inRecipient).toContain('"Per Berg"');
+  untouched(w);
+  const fine = await w.callAsIs("gmail_send", {
+    to: "x@example.com",
+    subject: "Hej",
+    body: "Hej Anna Berg och Per",
+    names,
+  });
+  shown(w, fine);
+});
+
+test("Surname, First evidence, a not_names word and a greeting do not break a full name", async () => {
+  const w = started({ choose: "draft" });
+  const draft = "The reader saved it as a draft: ";
+  // t4's sender is written "Ek, Kerstin".
+  const reply = (body: string, extra = {}) =>
+    w.callAsIs("gmail_reply", { thread_id: "t4", body, names: [], ...extra });
+  expect(await reply("Hej Kerstin Ek")).toStartWith(draft);
+  expect(await reply("Acme Kerstin Ek", { not_names: ["Acme"] })).toStartWith(draft);
+  expect(await reply("Hello Kerstin Ek")).toStartWith(draft);
+  expect(await reply("Kerstin and Ek")).toStartWith(draft);
 });
