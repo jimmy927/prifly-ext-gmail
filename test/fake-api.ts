@@ -311,7 +311,7 @@ export function fakeApi(
     log: (event, fields) => void fake.logs.push({ event, fields }),
     folder: options.folder ?? process.cwd(),
     paths: [],
-    cloud: { sessions: async () => [], transcript: async () => [] },
+    git: async () => ({ code: 1, out: "", err: "A fake api runs no git." }),
     accounts: () => [],
     prompt: async (session, text) => {
       fake.prompts.push({ session, text });

@@ -59,6 +59,8 @@ export function world(
      * card shows (null for Cancel); given, prifly has "choose-mail-edit".
      */
     edit?: FakeChooseMailEdit;
+    /** Changes the api before the extension starts: the features of a newer prifly, say. */
+    extend?: (api: ReturnType<typeof fakeApi>["api"]) => void;
   } = {},
 ) {
   const gmail: FakeGmail = fakeGmail();
@@ -102,6 +104,7 @@ export function world(
           },
         }),
   });
+  options.extend?.(fake.api);
   const stop = activate(fake.api);
 
   /** Calls a tool as a session would; `scratchpad` is the extra property prifly is adding. */
