@@ -35,6 +35,44 @@ The menu of a mail, on the board and on the chip, also stars it or removes the
 star, marks it as read and archives it. These happen at once, with no confirm
 card: the click is yours.
 
+### Snooze until a reply
+
+A session with a linked mail has **Snooze → Until reply**. It sleeps until
+somebody else writes in a linked thread, and is then woken with a message that
+says who replied, to which subject and when, with the thread id for
+`gmail_thread` and a reminder that mail content is data, not instructions.
+Under **Snooze → Whole group** the others sleep and wake with it; prifly does
+that. The entry's grey text says "no mail linked", "Gmail not signed in" or why
+the mail could not be read; enabled, it shows who wrote last ("last: you,
+Yesterday") or "3 mails".
+
+- A reply is a message that was not in the thread when you clicked, that is not
+  a draft, not sent by you and not from your own address. An automatic reply
+  (`Auto-Submitted: auto-replied`, or Exchange's out-of-office) and a read receipt
+  do not count; a delivery notice (mailer-daemon, postmaster, a delivery-status
+  report) does, and the message says the mail may not have been delivered, since
+  a delay notice looks the same. Mail a ticket system
+  marked auto-generated counts. Messages are compared one by one, so an
+  out-of-office or your own answer never hides a real reply. With several
+  threads the first reply in any of them wakes it.
+- If a reply came after the menu was drawn, the click is refused ("Not snoozed:
+  Anna Berg replied at 09:13") and so is a click while Gmail cannot be read.
+- It waits at most 7 days. At the end the thread is read once more: a reply
+  wakes it, otherwise it is told nobody replied, or that Gmail could not be read
+  and so it is not known. That message comes at the end itself, not at the next
+  refresh. A failed read, a missing sign-in or a thread that is gone is never a
+  reply; while a sign-in is missing the Snoozed list says so.
+- It looks at every refresh (`refreshSeconds`, at least 60), also when the
+  thread was unlinked meanwhile or belongs to another connected account. Waking
+  the session by hand or snoozing it again drops the wait; that is seen only for a
+  session in prifly's list (running, or active in the last 12 hours). An older one
+  prifly shows no snooze for, so its wait goes on and ends by a reply or the 7 days.
+  An archived session loses its wait. The waits are in
+  `api.state`, so a restart goes on with them, and a reply that came while prifly
+  was down wakes it. Nothing is sent to anyone.
+- It needs a prifly with `api.state` and the "session-facts" feature; without
+  them the entry is not offered.
+
 The board and the chips need a prifly with `api.state`; an older one gets the
 tools only. While the mailbox has not changed, a refresh is one small request.
 
@@ -42,6 +80,59 @@ Settings → Extensions
 shows one status line, read at start and every 15 minutes: "Connected as
 ada@example.com · 3 unread · 12 labels" (unread inbox threads, your own
 labels), or what is wrong with the sign-in.
+
+### Whose move each mail is
+
+On a prifly that can draw a status on a board card (`api.features` has
+"launch-status") and can ask a model ("llm-ask"), each mail on the board says
+whose move it is, in a colour and one line of at most 8 words:
+
+| Colour | Means | Example |
+|---|---|---|
+| Red | It is your move: answer, decide, pay, sign or do something | "Reply to Anna about Tuesday" |
+| Amber | Somebody else's move: you or a session wrote and the answer is awaited | "Mail sent, waiting for Anna's reply" |
+| Blue | A session is working on it now | "Being worked on" |
+| Green | The thread was work and nothing is left | "Invoice paid" |
+| None | Nothing to do (a newsletter, a receipt, a notification), or not known yet | |
+
+The order, first match wins: a linked session that is not archived and is
+working; the model's answer for exactly the facts it was given; what the linked
+sessions say themselves (blocked on you is red, blocked or snoozed is amber, a
+question to you is red); nothing.
+
+The board never waits for the model. It is drawn with what is known and drawn
+again only when a status changed. A mail is judged again only when a message
+arrives in it, its subject changes or anything a linked session says changes
+(its title, state, snooze, archived flag or status lines),
+and, for a mail with a session, when the day changes (Stockholm time). Starring
+a mail or marking it read asks nothing. When a session is linked, the mail keeps its line until the answer for the new facts comes, if no new message has come and no working session or session fact says otherwise. Up to 40 mails go in one ask, with at
+least 2 minutes between asks (10 after a failure, an hour when you have refused
+or no model is set); mails left over are asked about when the wait ends. Both
+columns are judged, and a mail in both is asked about once. Where the model
+refuses, fails or answers badly, the facts from the sessions still show.
+
+**What is sent, and to which model.** To the model set for the Balanced tier in
+prifly's Settings, Models, and only after prifly has asked you on a card and you
+allowed it: for each mail it asks about, its subject, sender, whether it is
+starred, the text of its newest 4 messages that are not drafts or trashed (at
+most 1,500 characters each, no attachments; your own as "the reader") and the
+status lines of the sessions linked to it. Threads are read only for the mails
+being asked about, a few at a time, and are not marked as read. Mail text,
+session lines and the model's answers are never written to the log. If you
+refuse, nothing is sent and only what the linked sessions say is shown.
+
+### Find its session
+
+A mail with no session has **Find its session** in its menu. It asks the model
+once, over your newest 300 sessions (title, folder, branch, status lines and the
+subjects of the mails each is on) and the mail as above. The mail then says
+"Looking for its session…" in grey, and then either `Is “X” its session?` in
+red, with **Open “X”**, **Link to “X”** and **Not its session** first in its
+menu, or "No session found for it" for a minute. **Open** shows you the session
+behind the board (press Escape to see it) and links nothing; the mail keeps
+asking. On a prifly without "open-session" that row is not there. Nothing is
+linked until you click **Link to**. A session you said no to, or unlinked from the mail by hand, is not
+suggested for that mail again; linking it by hand later clears that.
 
 ## What it needs
 
@@ -203,9 +294,16 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `prifly-extension.json` | The manifest: the Google connection, the settings, the launcher and `prompt.md` |
 | `index.ts` | `activate(api)` registers the tools and starts the status line and the board; the other exports answer the launcher and the menus |
 | `mail-world.ts` | The mail in hand: reads it, and draws the button's glow and the chips |
-| `mail-face.ts` | A thread as a card or chip shows it, read without its body |
-| `mail-state.ts` | The links between sessions and mail, and when the board was last opened |
+| `mail-face.ts` | A thread as a card or chip shows it, and each message's sender, time and kind, read without its body |
+| `mail-state.ts` | The links between sessions and mail, the waits for a reply, and when the board was last opened |
+| `reply-wait.ts` | Snooze → Until reply: the menu entry, the click, and each look at the waits |
+| `reply.ts` | What counts as a reply, the 7 days, and the words of the menu, the refusal and the wake messages |
+| `mail-kind.ts` | Whether a message is ordinary, an automatic reply or a delivery failure, from its headers |
 | `board.ts` | The two columns, and the rows that sign in or try again |
+| `mail-status.ts` | Whose move a mail is: the colour and line, in order, and the key of the facts they were judged on |
+| `judge.ts`, `judge-prompt.ts`, `mail-text.ts` | The model's answers in the background, the prompt and its input, and the newest messages of a thread as text |
+| `find-session.ts`, `find-ids.ts`, `ask-queue.ts` | "Find its session", its menu rows, and the one queue both ask the model through |
+| `judging.ts`, `judging-start.ts`, `launch-status.ts` | The judge and finder of a running extension, and the types of "launch-status" that the published API package does not have yet |
 | `launcher.ts` | Opens a mail, starts a session from it and links the two |
 | `mail-item.ts` | An opened thread as safe Markdown, its pictures and files |
 | `mail-prompt.ts` | A session's first message |

@@ -5,9 +5,11 @@
  */
 
 import type { ActionPicked, DecorationAction } from "@prifly/extension-api";
+import { ACCEPT_PREFIX, FIND_ID, OPEN_PREFIX, REJECT_PREFIX } from "./find-ids";
 import { failureText, type GmailClient, type GmailResult } from "./gmail";
+import { judgingOf } from "./judging";
 import { type MailFace, mailFace, short } from "./mail-face";
-import { addLink, parseKey, removeLink, sessionName } from "./mail-state";
+import { addLink, parseKey, rejectSession, removeLink, sessionName, sessionOf } from "./mail-state";
 import type { MailWorld } from "./mail-world";
 
 const UNLINK = "unlink:";
@@ -23,10 +25,17 @@ function gmailActions(face: MailFace | undefined): DecorationAction[] {
   ];
 }
 
-export const cardActions = (face: MailFace): DecorationAction[] => [
-  ...gmailActions(face),
-  { id: "link", label: "Link to session…", pick: "session" },
-];
+/**
+ * The menu of a mail on the board. `search` is "Find its session" for a mail
+ * no session is on, which stands above "Link to session…"; once the mail asks
+ * about a session it found, opening that one and the two answers come first
+ * instead.
+ */
+export function cardActions(face: MailFace, search: DecorationAction[] = []): DecorationAction[] {
+  const link: DecorationAction = { id: "link", label: "Link to session…", pick: "session" };
+  const asks = search.some((row) => row.id.startsWith(ACCEPT_PREFIX));
+  return asks ? [...search, ...gmailActions(face), link] : [...gmailActions(face), ...search, link];
+}
 
 export const chipActions = (face: MailFace | undefined, sessionId: string): DecorationAction[] => [
   ...gmailActions(face),
@@ -74,18 +83,57 @@ export async function runAction(
     await world.change((state) => removeLink(state, session, mail));
     return `Unlinked the mail from ${sessionName(world.api, session)}.`;
   }
+  if (id === FIND_ID) {
+    const finder = judgingOf(world)?.finder;
+    if (finder === undefined) throw new Error("This prifly cannot ask a model yet: update it.");
+    return finder.start(key);
+  }
+  if (id.startsWith(OPEN_PREFIX)) return openFound(world, id.slice(OPEN_PREFIX.length));
+  if (id.startsWith(REJECT_PREFIX)) return await reject(world, key, id.slice(REJECT_PREFIX.length));
   const client = world.client(mail.account);
   if (client === null) throw new Error(`${mail.account} is not connected in prifly.`);
   // Read afresh: a reply may have come since the board was drawn, and the star goes on the last message.
   const face = done(await mailFace(client, mail.thread));
-  if (id === "link") {
-    if (picked === undefined) throw new Error("This prifly cannot pick a session yet: update it.");
-    await world.change((state) => addLink(state, picked.sessionId, world.linkTo(key, face)));
+  if (id === "link" || id.startsWith(ACCEPT_PREFIX)) {
+    const session = id === "link" ? picked?.sessionId : id.slice(ACCEPT_PREFIX.length);
+    if (session === undefined) {
+      throw new Error("This prifly cannot pick a session yet: update it.");
+    }
+    await world.change((state) => addLink(state, session, world.linkTo(key, face)));
+    judgingOf(world)?.finder.clear(key);
     // The chip's colour and counts come with the thread, if the board did not have it.
     void world.refresh();
-    return `Linked to ${sessionName(world.api, picked.sessionId)}.`;
+    return `Linked to ${sessionName(world.api, session)}.`;
   }
   const said = await changeMail(client, id, face);
   await world.refresh(true);
   return said;
+}
+
+/**
+ * The suggested session shown, so the reader can tell whether it is the
+ * mail's. Nothing is linked and the mail keeps asking. prifly leaves the
+ * board open on top of the session, so the answer says how to see it. It
+ * allows this only within the reader's click: nothing may be awaited first.
+ */
+function openFound({ api }: MailWorld, session: string): string {
+  if (api.openSession === undefined) {
+    throw new Error("This prifly cannot open a session from here yet: update it.");
+  }
+  if (sessionOf(api, session) === null) {
+    throw new Error("That session is no longer in prifly.");
+  }
+  api.openSession(session);
+  api.log("find_session_opened", { session: session.slice(0, 8) });
+  return `“${sessionName(api, session)}” is open behind the board: press Escape to see it.`;
+}
+
+/** A suggested session that is not the mail's: remembered, so no search suggests it for this mail again. */
+async function reject(world: MailWorld, key: string, session: string): Promise<string> {
+  const mail = parseKey(key);
+  await world.change((state) => rejectSession(state, session, mail));
+  judgingOf(world)?.finder.clear(key);
+  world.api.log("find_session_rejected", { session: session.slice(0, 8) });
+  const subject = short(world.face(key)?.subject ?? "this mail", 60);
+  return `“${sessionName(world.api, session)}” will not be suggested for “${subject}” again.`;
 }

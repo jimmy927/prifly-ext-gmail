@@ -45,6 +45,7 @@ test("the module answers the launcher and a mail's menu", () => {
     "launch",
     "launched",
     "open",
+    "snooze",
   ]);
 });
 
@@ -54,6 +55,11 @@ test("the manifest has the mail launcher and asks for gmail.modify and gmail.sen
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.send",
   ]);
+});
+
+test("the manifest has the Until reply snooze entry, at version 0.4.0", () => {
+  expect(manifest.snooze).toEqual([{ id: "reply", label: "Until reply", icon: "gmail" }]);
+  expect(manifest.version).toBe("0.4.0");
 });
 
 test("stopping makes the tools answer that no account is connected", async () => {

@@ -6,7 +6,25 @@
 
 import type { GmailClient, GmailResult } from "./gmail";
 import { isRecord, list, type Part, parseMessage, str } from "./gmail-types";
+import { kindOf, type MailKind } from "./mail-kind";
 import { headerValue, parseAddresses } from "./mime";
+
+/**
+ * One message of a thread, as far as waiting for a reply needs it: who wrote
+ * it, when, and what kind it is. Drafts and trashed messages are not in the list.
+ */
+export type MailNote = {
+  id: string;
+  /** When it came, in epoch ms. */
+  at: number;
+  /** The sender's address as written, lower case. */
+  address: string;
+  /** The sender's name, else the address. */
+  name: string;
+  /** Gmail's SENT label: the reader's own message. */
+  sent: boolean;
+  kind: MailKind;
+};
 
 export type MailFace = {
   thread: string;
@@ -24,6 +42,8 @@ export type MailFace = {
   inbox: boolean;
   /** The last message's id: what a star goes on, as in Gmail's own list. */
   last: string;
+  /** Every message but drafts and trashed ones, oldest first. */
+  notes: MailNote[];
 };
 
 /** A thread in a search: enough to see whether the face in hand is still right. */
@@ -60,10 +80,29 @@ export async function mailRefs(
   return { ok: true, value: refs.filter((ref) => ref.thread !== "") };
 }
 
+const unseen = (label: string): boolean => label === "DRAFT" || label === "TRASH";
+
 const fileNames = (part: Part): string[] => [
   ...(part.filename === "" ? [] : [part.filename]),
   ...part.parts.flatMap(fileNames),
 ];
+
+type Read = ReturnType<typeof parseMessage> & { at: number };
+
+function noteOf(message: Read): MailNote {
+  const from = headerValue(message.payload.headers, "From");
+  const [box] = parseAddresses(from);
+  const address = (box?.address ?? "").toLowerCase();
+  const name = box?.name || box?.address || from;
+  return {
+    id: message.id,
+    at: message.at,
+    address,
+    name,
+    sent: message.labelIds.includes("SENT"),
+    kind: kindOf(message.payload.headers, address, box?.name ?? ""),
+  };
+}
 
 /** The face of a thread as Gmail answers it. A draft or a trashed message is not counted. */
 export function parseFace(thread: string, value: unknown): MailFace {
@@ -95,6 +134,7 @@ export function parseFace(thread: string, value: unknown): MailFace {
     starred: has("STARRED"),
     inbox: has("INBOX"),
     last: last?.id ?? "",
+    notes: all.filter((each) => !each.labelIds.some(unseen)).map(noteOf),
   };
 }
 

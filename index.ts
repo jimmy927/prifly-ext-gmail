@@ -17,9 +17,11 @@ import type {
   LaunchItem,
 } from "@prifly/extension-api";
 import { boardChoices } from "./board";
+import { startJudging, stopJudging } from "./judging-start";
 import { launchMail, linkMail, openMail } from "./launcher";
 import { runAction } from "./mail-actions";
 import { MailWorld } from "./mail-world";
+import { ENTRY } from "./reply-wait";
 import { startStatus } from "./status";
 import { gmailTools } from "./tools";
 
@@ -43,9 +45,11 @@ export function activate(given: ExtensionApi): () => void {
   given.tools?.register(gmailTools(getApi, { onSignedIn, getWorld: () => world }));
   given.onSettings?.(onSignedIn);
   mail.start();
+  startJudging(mail, () => world);
   given.log("activated");
   return () => {
     status.stop();
+    stopJudging(mail);
     mail.stop();
     if (world === mail) world = null;
   };
@@ -78,4 +82,10 @@ export function launched(_launchId: string, key: string, sessionId: string): Pro
 /** An item of a mail's menu, on the board or on a session's chip. */
 export function action(key: string, actionId: string, picked?: ActionPicked): Promise<string> {
   return runAction(here(), key, actionId, picked);
+}
+
+/** The reader chose "Until reply" in a session's Snooze menu: it sleeps until somebody writes in its mail. */
+export function snooze(entryId: string, sessionId: string): Promise<void> {
+  if (entryId !== ENTRY) throw new Error(`Gmail has no Snooze entry ${entryId}.`);
+  return here().waits.start(sessionId);
 }
