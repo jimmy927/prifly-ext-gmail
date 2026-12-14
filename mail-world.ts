@@ -22,6 +22,7 @@ import {
   readState,
   sessionOf,
 } from "./mail-state";
+import { ReplyWaits } from "./reply-wait";
 
 export const LAUNCHER = "mail";
 
@@ -39,6 +40,9 @@ type Mailbox = {
   starred: string[];
   faces: Map<string, MailFace>;
 };
+
+/** How the last read of an account's mail went; "sign-in" is also an account that is not connected. */
+export type ReadState = "ok" | "sign-in" | "failed";
 
 /** Why there is no mail to show; null when there is. */
 export type Trouble =
@@ -58,16 +62,21 @@ const message = (caught: unknown): string =>
 
 export class MailWorld {
   readonly api: ExtensionApi;
-  state: MailState = { links: {}, openedAt: 0 };
+  state: MailState = { links: {}, openedAt: 0, waits: [] };
   trouble: Trouble | null = null;
   private readonly boxes = new Map<string, Mailbox>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
   private running: Promise<void> = Promise.resolve();
-  private readAt = 0;
+  private reads = new Map<string, ReadState>();
+  /** When the mail was last read, in epoch ms; 0 before the first time. */
+  readAt = 0;
+  /** The sessions snoozed until a reply. */
+  readonly waits: ReplyWaits;
 
   constructor(api: ExtensionApi) {
     this.api = api;
+    this.waits = new ReplyWaits(this);
   }
 
   /** Reads the links and the mail, then keeps both current until `stop`. */
@@ -79,6 +88,7 @@ export class MailWorld {
 
   stop(): void {
     this.stopped = true;
+    this.waits.stop();
     if (this.timer !== null) clearInterval(this.timer);
   }
 
@@ -109,6 +119,11 @@ export class MailWorld {
       connection: connection.id,
       account: connection.account,
     });
+  }
+
+  /** How the last read of this account's mail went; "failed" when it was not read at all. */
+  readOf(account: string): ReadState {
+    return this.reads.get(account.toLowerCase()) ?? "failed";
   }
 
   face(key: string): MailFace | undefined {
@@ -156,6 +171,7 @@ export class MailWorld {
 
   private async readAll(force: boolean): Promise<void> {
     if (this.stopped) return;
+    this.reads = new Map();
     try {
       this.state = await readState(this.api);
       this.trouble = await this.readMail(force);
@@ -163,6 +179,7 @@ export class MailWorld {
       this.trouble = { kind: "failed", message: message(caught) };
     }
     if (this.stopped) return;
+    await this.waits.check();
     this.readAt = Date.now();
     if (this.trouble?.kind === "failed") {
       this.api.log("refresh_failed", { message: this.trouble.message });
@@ -176,26 +193,50 @@ export class MailWorld {
     const own = main?.account.toLowerCase() ?? "";
     // Another account's linked threads only colour their chips: a failure there is not the board's.
     for (const [account, threads] of linked) {
-      if (account !== own) await this.readBox(account, "", threads, force).catch(() => null);
+      if (account === own) continue;
+      this.noted(account, await this.readBox(account, "", threads, force).catch(() => "failed"));
     }
     if (main === null) return { kind: "not-connected" };
-    if (main.state === "needs-sign-in") return { kind: "signed-out", account: main.account };
+    if (main.state === "needs-sign-in") {
+      this.reads.set(own, "sign-in");
+      return { kind: "signed-out", account: main.account };
+    }
     const query = String(this.api.settings?.["unreadQuery"] ?? "").trim() || DEFAULT_UNREAD;
     const got = await this.readBox(own, query, linked.get(own) ?? [], force);
+    this.noted(own, got);
     if (got === null || got.ok) return null;
     return got.kind === "sign-in"
       ? { kind: "signed-out", account: main.account }
       : { kind: "failed", message: failureText(got) };
   }
 
-  /** The threads the sidebar's sessions are linked to, by account; an older session's chip waits. */
+  /** Keeps how a read of `account` went, for the waits and the Snooze menu. */
+  private noted(account: string, got: GmailResult<Mailbox> | "failed" | null): void {
+    const how: ReadState =
+      got === null || (got !== "failed" && !got.ok && got.kind === "sign-in")
+        ? "sign-in"
+        : got === "failed" || !got.ok
+          ? "failed"
+          : "ok";
+    this.reads.set(account.toLowerCase(), how);
+  }
+
+  /**
+   * The threads the sidebar's sessions are linked to, by account, and the
+   * threads a session waits for a reply in, linked or not and whether or not
+   * its session is in the sidebar; an older session's chip waits.
+   */
   private linkedThreads(): Map<string, string[]> {
     const out = new Map<string, string[]>();
+    const add = (account: string, thread: string) => {
+      const key = account.toLowerCase();
+      out.set(key, [...new Set([...(out.get(key) ?? []), thread])]);
+    };
     for (const { id } of this.api.sessions()) {
-      for (const link of this.state.links[id] ?? []) {
-        const account = link.account.toLowerCase();
-        out.set(account, [...new Set([...(out.get(account) ?? []), link.thread])]);
-      }
+      for (const link of this.state.links[id] ?? []) add(link.account, link.thread);
+    }
+    for (const wait of this.state.waits) {
+      for (const each of wait.threads) add(each.account, each.thread);
     }
     return out;
   }
@@ -237,6 +278,7 @@ export class MailWorld {
       ),
       [],
     );
+    this.waits.drawOptions();
   }
 
   /** Lit by unread mail that came after the board was last opened. */

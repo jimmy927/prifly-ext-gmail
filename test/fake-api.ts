@@ -26,7 +26,11 @@ import type {
   ExtensionToolContext,
   LauncherFlag,
   SettingValues,
+  SnoozeOption,
 } from "@prifly/extension-api";
+
+/** A session with the facts of the "session-facts" feature, which the installed types lack. */
+export type FactSession = ExtensionSession & { snoozedUntil?: string; archived?: boolean };
 
 /** A connected account the fake knows, with the scopes it was granted. */
 export type FakeAccount = { id: string; provider: string; account: string; scopes: string[] };
@@ -175,6 +179,20 @@ export type FakeApi = {
   logs: { event: string; fields: Record<string, unknown> | undefined }[];
   /** Every `status` line, in order. */
   statuses: string[];
+  /** The last `snoozeOptions` map. */
+  snoozeOptions: () => Record<string, SnoozeOption[]>;
+  /** Every `snooze` call, in order. */
+  snoozes: { session: string; snooze: { until: number | null; label?: string } | null }[];
+  /** Every `prompt`, in order. */
+  prompts: { session: string; text: string }[];
+  /** The marks now held, by session: `until` in epoch ms. */
+  marks: Map<string, { until: number; label: string | undefined }>;
+  /** Makes the next `snooze` calls throw this; null stops. */
+  snoozeFails: { error: Error | null };
+  /** What `prompt` answers: delivered or not, for every session. */
+  delivery: { delivered: boolean };
+  /** Sessions the reader woke by hand: the mark is gone. */
+  wake: (session: string) => void;
 };
 
 /** prifly's two-way mail card (extension API v0.10.0), not yet in the API types. */
@@ -220,8 +238,12 @@ export function fakeApi(
     folder?: string;
     /** What `api.state` holds, and `features` then has "state"; left out, a prifly without it. */
     state?: Map<string, string>;
-    /** The sessions prifly knows. */
-    sessions?: ExtensionSession[];
+    /** The sessions prifly knows; a `snoozedUntil` is read from the marks. */
+    sessions?: FactSession[];
+    /** Session ids `sessions()` leaves out, though `session(id)` still finds them. */
+    unlisted?: Set<string>;
+    /** Adds feature "session-facts", so a session carries `snoozedUntil` and `archived`. */
+    sessionFacts?: boolean;
     /** Answers `api.confirm`; left out, every confirm is a Cancel. */
     confirm?: (spec: ConfirmSpec) => Promise<boolean>;
     /** Answers `api.chooseMail`, and `features` then has "choose-mail"; left out, a prifly without it. */
@@ -237,6 +259,22 @@ export function fakeApi(
     notices: [],
     logs: [],
     statuses: [],
+    snoozeOptions: () => lastOptions,
+    snoozes: [],
+    prompts: [],
+    marks: new Map(),
+    snoozeFails: { error: null },
+    delivery: { delivered: true },
+    wake: (session) => void fake.marks.delete(session),
+  };
+  let lastOptions: Record<string, SnoozeOption[]> = {};
+  const withMark = (each: FactSession): FactSession => {
+    const mark = fake.marks.get(each.id);
+    // Like prifly's: a mark is dropped silently when its end passes.
+    if (mark !== undefined && mark.until <= Date.now()) fake.marks.delete(each.id);
+    return mark === undefined || mark.until <= Date.now()
+      ? each
+      : { ...each, snoozedUntil: new Date(mark.until).toISOString() };
   };
   const api: ExtensionApi = {
     features: ["settings", "start-session", "session-lookup", "confirm", "status"],
@@ -250,23 +288,44 @@ export function fakeApi(
       },
     },
     show: (bySession, statusBar) => void fake.shown.push({ bySession, statusBar }),
-    snoozeOptions: () => undefined,
+    snoozeOptions: (given) => {
+      lastOptions = given;
+    },
     flag: (launchId, flag) => void fake.flags.set(launchId, flag),
     notify: (text, notifyOptions) =>
       void fake.notices.push({ text, tone: notifyOptions?.tone, session: notifyOptions?.session }),
     machines: { report: () => undefined },
     onAction: () => undefined,
     onRent: () => undefined,
-    sessions: () => options.sessions ?? [],
-    session: (id) => options.sessions?.find((each) => each.id === id) ?? null,
+    sessions: () =>
+      (options.sessions ?? [])
+        .filter((each) => !options.unlisted?.has(each.id))
+        .map(withMark) as ExtensionSession[],
+    session: (id) => {
+      const found = options.sessions?.find((each) => each.id === id);
+      if (found === undefined) return null;
+      // Like the host's: a session outside the sidebar's list comes from its history, with no snooze.
+      if (options.unlisted?.has(id)) return { ...found, state: "ended" } as ExtensionSession;
+      return withMark(found) as ExtensionSession;
+    },
     log: (event, fields) => void fake.logs.push({ event, fields }),
     folder: options.folder ?? process.cwd(),
     paths: [],
     git: async () => ({ code: 1, out: "", err: "A fake api runs no git." }),
     accounts: () => [],
-    prompt: async () => ({ delivered: false }),
+    prompt: async (session, text) => {
+      fake.prompts.push({ session, text });
+      // Like prifly's: a delivered prompt clears the snooze.
+      if (fake.delivery.delivered) fake.marks.delete(session);
+      return { delivered: fake.delivery.delivered };
+    },
     start: async () => ({ started: false, reason: "A fake api starts no session." }),
-    snooze: () => undefined,
+    snooze: (session, snooze) => {
+      if (fake.snoozeFails.error !== null) throw fake.snoozeFails.error;
+      fake.snoozes.push({ session, snooze });
+      if (snooze === null || snooze.until === null) fake.marks.delete(session);
+      else fake.marks.set(session, { until: snooze.until, label: snooze.label });
+    },
     dialog: async () => null,
     openUrl: async () => false,
   };
@@ -275,6 +334,9 @@ export function fakeApi(
       features: [...(api.features ?? []), "state"],
       state: fakeState(options.state),
     });
+  }
+  if (options.sessionFacts === true) {
+    Object.assign(api, { features: [...(api.features ?? []), "session-facts"] });
   }
   if (options.chooseMail !== undefined) {
     Object.assign(api, {

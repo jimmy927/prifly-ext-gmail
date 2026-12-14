@@ -1,13 +1,14 @@
 /** A fake prifly with a fake Gmail behind its Google connections, for the tests. */
 
-import type {
-  ConfirmSpec,
-  ExtensionSession,
-  ExtensionToolContext,
-  SettingValues,
-} from "@prifly/extension-api";
+import type { ConfirmSpec, ExtensionToolContext, SettingValues } from "@prifly/extension-api";
 import { activate } from "../index";
-import { type FakeAccount, type FakeChooseMailEdit, fakeApi, fakeConnections } from "./fake-api";
+import {
+  type FactSession,
+  type FakeAccount,
+  type FakeChooseMailEdit,
+  fakeApi,
+  fakeConnections,
+} from "./fake-api";
 import { type FakeGmail, fakeGmail, SELF } from "./fake-gmail";
 
 export const SCOPES = [
@@ -39,7 +40,11 @@ export function world(
     folder?: string;
     /** What prifly keeps for the extension; left out, a prifly without `api.state`. */
     state?: Map<string, string>;
-    sessions?: ExtensionSession[];
+    sessions?: FactSession[];
+    /** Gives prifly the "session-facts" feature. */
+    sessionFacts?: boolean;
+    /** Sessions the sidebar's list leaves out, though prifly still finds them by id. */
+    unlisted?: Set<string>;
     /** Changes the mailbox before the extension starts. */
     mailbox?: (gmail: FakeGmail) => void;
     /** What the reader answers on every confirm card (default: Confirm). */
@@ -76,6 +81,8 @@ export function world(
     ...(options.folder === undefined ? {} : { folder: options.folder }),
     ...(options.state === undefined ? {} : { state: options.state }),
     ...(options.sessions === undefined ? {} : { sessions: options.sessions }),
+    ...(options.unlisted === undefined ? {} : { unlisted: options.unlisted }),
+    ...(options.sessionFacts === undefined ? {} : { sessionFacts: options.sessionFacts }),
     confirm: async (spec) => {
       confirms.push({ spec, writesBefore: writes().length });
       return options.confirm ?? true;

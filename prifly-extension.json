@@ -50,6 +50,13 @@
       "min": 60
     }
   ],
+  "snooze": [
+    {
+      "id": "reply",
+      "label": "Until reply",
+      "icon": "gmail"
+    }
+  ],
   "launch": [
     {
       "id": "mail",
