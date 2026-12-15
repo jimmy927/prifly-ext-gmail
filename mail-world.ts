@@ -22,6 +22,7 @@ import {
   readState,
   sessionOf,
 } from "./mail-state";
+import type { StatusApi } from "./launch-status";
 import { ReplyWaits } from "./reply-wait";
 
 export const LAUNCHER = "mail";
@@ -185,6 +186,42 @@ export class MailWorld {
       this.api.log("refresh_failed", { message: this.trouble.message });
     }
     this.draw();
+  }
+
+  /** Tells prifly to ask the board again, where it can. */
+  redrawBoard(): void {
+    try {
+      (this.api as StatusApi).launchChanged?.(LAUNCHER);
+    } catch {
+      this.api.log("launch_changed_failed");
+    }
+  }
+
+  /**
+   * Shows a change to a mail at once, before Gmail has done it: the card moves
+   * between the columns and the board is drawn again. Returns what undoes it,
+   * for a change Gmail refuses.
+   */
+  patch(key: string, change: (face: MailFace) => MailFace): () => void {
+    const { account, thread } = parseKey(key);
+    const box = this.boxes.get(account.toLowerCase());
+    const face = box?.faces.get(thread);
+    if (box === undefined || face === undefined) return () => {};
+    const was = { face, unread: box.unread, starred: box.starred };
+    const next = change(face);
+    box.faces = new Map(box.faces).set(thread, next);
+    const without = (list: string[]) => list.filter((id) => id !== thread);
+    box.starred = next.starred ? [...new Set([thread, ...box.starred])] : without(box.starred);
+    box.unread = next.unread && next.inbox ? [...new Set([thread, ...box.unread])] : without(box.unread);
+    this.draw();
+    this.redrawBoard();
+    return () => {
+      box.faces = new Map(box.faces).set(thread, was.face);
+      box.unread = was.unread;
+      box.starred = was.starred;
+      this.draw();
+      this.redrawBoard();
+    };
   }
 
   private async readMail(force: boolean): Promise<Trouble | null> {

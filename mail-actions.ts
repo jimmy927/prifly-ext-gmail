@@ -47,6 +47,22 @@ const done = <T>(got: GmailResult<T>): T => {
   return got.value;
 };
 
+/** The mail as the menu item leaves it. */
+function seen(id: string, face: MailFace): MailFace {
+  switch (id) {
+    case "star":
+      return { ...face, starred: true };
+    case "unstar":
+      return { ...face, starred: false };
+    case "read":
+      return { ...face, unread: false };
+    case "archive":
+      return { ...face, inbox: false };
+    default:
+      return face;
+  }
+}
+
 /** Gmail keeps stars on messages: a new one goes on the last, and removing takes every one. */
 async function changeMail(client: GmailClient, id: string, face: MailFace): Promise<string> {
   const name = `“${short(face.subject, 60)}”`;
@@ -105,8 +121,17 @@ export async function runAction(
     void world.refresh();
     return `Linked to ${sessionName(world.api, session)}.`;
   }
-  const said = await changeMail(client, id, face);
+  // The card changes at once; Gmail is told after, and the change is undone if it refuses.
+  const undo = world.patch(key, (was) => seen(id, was));
+  let said: string;
+  try {
+    said = await changeMail(client, id, face);
+  } catch (caught) {
+    undo();
+    throw caught;
+  }
   await world.refresh(true);
+  world.redrawBoard();
   return said;
 }
 
