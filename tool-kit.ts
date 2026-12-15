@@ -8,6 +8,7 @@
 import type { ConfirmMail, ConfirmSpec, ExtensionApi } from "@prifly/extension-api";
 import { NO_CONNECTION, pickConnection } from "./connection";
 import { type GmailClient, gmailClient } from "./gmail";
+import { htmlToText } from "./mime";
 
 export type Args = Record<string, unknown>;
 
@@ -87,8 +88,13 @@ export async function confirmFirst(api: ExtensionApi, spec: ConfirmSpec): Promis
 /** What becomes of a mail: saved in Drafts, or sent. */
 export type MailKind = "draft" | "send";
 
-/** What the reader changed of a mail on the editable card: its subject and plain text as they left them. */
-export type MailEdit = { subject: string; text: string };
+/**
+ * What the reader changed of a mail on the editable card: its subject and plain
+ * text as they left them. `html` is set when they edited an HTML mail's body
+ * (feature "choose-mail-edit-html"): the cleaned HTML with pictures as
+ * `cid:<id>`, and `text` is then made from it.
+ */
+export type MailEdit = { subject: string; text: string; html?: string };
 
 /**
  * What a mail tool does, whether the reader chose it on a two-way card (else
@@ -100,13 +106,45 @@ export type MailChoice = { kind: MailKind; chosen: boolean; edit?: MailEdit };
 /** prifly's two-way mail card (extension API v0.10.0), not yet in the API types this builds against. */
 type ChooseMail = (spec: ConfirmSpec & { mail: ConfirmMail }) => Promise<MailKind | null>;
 
-/** prifly's editable mail card ("choose-mail-edit"): the two-way card with subject and text editable; null is Cancel. */
+/**
+ * prifly's editable mail card ("choose-mail-edit"): the two-way card with subject and text editable; null is Cancel.
+ * `html` comes only with the feature "choose-mail-edit-html", for an HTML mail whose body the reader changed.
+ */
 type ChooseMailEdit = (
   spec: ConfirmSpec & { mail: ConfirmMail },
-) => Promise<{ choice: MailKind; subject: string; text: string } | null>;
+) => Promise<{ choice: MailKind; subject: string; text: string; html?: string } | null>;
 
 /** prifly's editable confirm card ("confirm-edit"): `content` as editable text; null is Cancel. */
 export type ConfirmEdit = (spec: ConfirmSpec & { content: string }) => Promise<string | null>;
+
+/** The editable card: the reader's subject and text, or the HTML they edited in place. */
+async function askEditable(
+  api: ExtensionApi,
+  editable: ChooseMailEdit,
+  spec: ConfirmSpec & { mail: ConfirmMail },
+  card: { title: string; summary: string },
+): Promise<MailChoice | string> {
+  const htmlFeature = api.features?.includes("choose-mail-edit-html") === true;
+  // Where prifly edits HTML in place, an HTML mail asks for it with `editHtml`; a host that
+  // ignores it answers a changed `text` without `html`, which rebuilds the mail from the text.
+  const inPlace = htmlFeature && (spec.mail.html ?? "") !== "";
+  const mail = { ...spec.mail, draft: false, ...(inPlace ? { editHtml: true } : {}) };
+  const chosen = await editable.call(api, { ...spec, ...card, mail });
+  if (chosen === null) return CANCELLED;
+  const { subject } = chosen;
+  // A prifly without the feature never sends html; one that does not know it is not trusted with it.
+  const html = htmlFeature ? chosen.html : undefined;
+  if (html !== undefined) {
+    // The answer's text is the proposed one: the edit's text is made from the HTML that goes out.
+    const edit = { subject, text: htmlToText(html), html };
+    return { kind: chosen.choice, chosen: true, edit };
+  }
+  const { text } = chosen;
+  const changed = subject !== spec.mail.subject || text !== spec.mail.text;
+  return changed
+    ? { kind: chosen.choice, chosen: true, edit: { subject, text } }
+    : { kind: chosen.choice, chosen: true };
+}
 
 /**
  * Asks the reader about a mail. Where prifly has the editable card
@@ -127,14 +165,7 @@ export async function askMail(
 ): Promise<MailChoice | string> {
   const editable = (api as ExtensionApi & { chooseMailEdit?: ChooseMailEdit }).chooseMailEdit;
   if (api.features?.includes("choose-mail-edit") && editable !== undefined) {
-    const shown = { ...spec, ...card, mail: { ...spec.mail, draft: false } };
-    const chosen = await editable.call(api, shown);
-    if (chosen === null) return CANCELLED;
-    const { subject, text } = chosen;
-    const changed = subject !== spec.mail.subject || text !== spec.mail.text;
-    return changed
-      ? { kind: chosen.choice, chosen: true, edit: { subject, text } }
-      : { kind: chosen.choice, chosen: true };
+    return await askEditable(api, editable, spec, card);
   }
   const choose = (api as ExtensionApi & { chooseMail?: ChooseMail }).chooseMail;
   if (api.features?.includes("choose-mail") && choose !== undefined) {
