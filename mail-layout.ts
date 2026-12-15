@@ -2,7 +2,7 @@
  * How a formatted mail looks and reads: the fixed inline style put on the plain
  * tags a session wrote, the plain-text copy made from the same HTML, and the
  * refusal of a table too wide for a phone. Pure. The Gmail and Outlook
- * extensions hold this file byte for byte the same: change both together.
+ * extensions hold this file with the same code: change both together.
  *
  * Why these styles: only inline styles survive every client, so there is no
  * <style> block. No text or background colour, since dark mode rewrites them,
@@ -202,7 +202,7 @@ export function mailText(html: string): string {
     },
   };
   let rewriter = new HTMLRewriter();
-  for (const tag of ["style", "script", "head", "title"]) {
+  for (const tag of ["style", "script", "title"]) {
     rewriter = rewriter.on(tag, {
       element(element) {
         skipped.depth += 1;

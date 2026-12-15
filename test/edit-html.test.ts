@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { styledMail } from "../mail-layout";
 import { decodeBase64url, headerValue, htmlToText } from "../mime";
 import { PNG_BYTES } from "./fake-gmail";
 import { type Payload, parseRaw } from "./parse-raw";
@@ -108,7 +109,7 @@ test("a host that ignores editHtml answers changed text without html: the mail i
 test("the card is given the HTML and the edit's subject is kept", async () => {
   const w = started(() => ({ subject: "New plan", html: `${TABLE}<p>PS</p>` }));
   const answer = await w.call("gmail_send", { ...ARGS, html: TABLE });
-  expect(w.chooses[0]?.spec.mail?.html).toBe(TABLE);
+  expect(w.chooses[0]?.spec.mail?.html).toBe(styledMail(TABLE));
   expect(headerValue(written(w).headers, "Subject")).toBe("New plan");
   expect(answer).toContain("Final subject: “New plan”.");
   expect(bodies(written(w)).html).toBe(`${TABLE}<p>PS</p>`);
@@ -146,7 +147,7 @@ test("a picture whose cid: is gone is dropped from the mail, the other stays", a
   const { html } = bodies(mail);
   expect(html.match(/cid:/g)?.length).toBe(1);
   expect(html).toContain(`cid:${w.chooses[0]?.spec.mail?.images?.[0]?.id}`);
-  expect(html).toContain("<table>");
+  expect(html).toContain("<table style=");
 });
 
 test("every picture removed leaves an HTML mail without a related part", async () => {
@@ -184,7 +185,7 @@ test("the old prifly path is unchanged: html is ignored without the feature and 
 test("an unchanged answer without html goes out as the session wrote it", async () => {
   const w = started(() => ({}));
   const answer = await w.call("gmail_send", { ...ARGS, html: TABLE });
-  expect(bodies(written(w)).html).toBe(TABLE);
+  expect(bodies(written(w)).html).toBe(styledMail(TABLE));
   expect(answer).not.toContain("edited");
 });
 

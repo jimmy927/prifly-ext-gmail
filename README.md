@@ -367,7 +367,7 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `mime.ts` | Reads a message into text and attachments; builds the RFC 822 reply, new mail and forward, with files and inline pictures; checks a saved copy for lost parts |
 | `mail-layout.ts` | The fixed style put on a session's plain HTML tags, the plain-text copy made from HTML, and the refusal of a table too wide for a phone (the Outlook extension holds the same file) |
 | `mail-html.ts` | The `[image:name]` markers, the HTML made from a plain body, and the size a picture is shown at |
-| `image-size.ts` | A picture's displayed size from its bytes (png, gif, jpeg with EXIF turn) |
+| `image-size.ts` | A picture's displayed size from its bytes (png, gif, jpeg with EXIF turn; it also reads webp, which the tools refuse before this)|
 | `outgoing.ts` | Reads the local files and pictures a tool names, the card text that lists them, and the read-back after a save or send |
 | `save.ts` | A thread as Markdown, and on disk with its attachments |
 | `prompt.md` | The rules added to every session |

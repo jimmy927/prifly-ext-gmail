@@ -280,3 +280,9 @@ test("a message with only an HTML part reads with its cells apart", () => {
   });
   expect(mail.text).toBe("A212 | 4,980 kr");
 });
+
+test("htmlToText keeps the body of a mail whose head is never closed", () => {
+  const html =
+    '<html><head><meta charset="utf-8"><title>T</title><style>p{color:red}</style><body><p>Hello</p></body></html>';
+  expect(htmlToText(html)).toBe("Hello");
+});

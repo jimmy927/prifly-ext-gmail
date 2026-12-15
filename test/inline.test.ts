@@ -338,7 +338,7 @@ test("gmail_new_draft with only files is multipart/mixed, and the card lists the
   expect(w.confirms[0]?.spec.details).toContain("Attachments:\n- report.pdf (1 KB)");
 });
 
-test("an html argument is the HTML version, shown on the card, with the body as plain text", async () => {
+test("an html argument is the HTML version, shown on the card, and body is ignored", async () => {
   const w = started();
   await w.call("gmail_new_draft", {
     to: "a@example.com",
