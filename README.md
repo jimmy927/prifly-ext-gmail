@@ -196,7 +196,13 @@ tool is called, and the tool's answer says which they chose ("The reader
 saved it as a draft: …" / "The reader sent it: …"); Cancel writes nothing. A
 `gmail_draft_reply` with `replace_draft_id` that the reader sends is updated
 and then sent through `drafts/send`, so it leaves Drafts and goes out once. On
-an older prifly the confirm card does what the tool's name says.
+an older prifly the confirm card does what the tool's name says. On the
+editable card (`"choose-mail-edit"`) the reader also edits the subject and the
+body in place. Where prifly can edit an HTML mail's HTML (`"choose-mail-edit-html"`),
+exactly the HTML the reader leaves goes out, tables and styles included, with
+its plain text made from it; a picture they delete is dropped, and a `cid:` that
+names no proposed picture or an HTML with no text and no picture is refused.
+Elsewhere an edited text rebuilds the mail from the text.
 
 ### Names need a written source
 

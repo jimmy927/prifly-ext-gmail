@@ -203,7 +203,7 @@ export type FakeChooseMail = (
 /** prifly's editable mail card (feature "choose-mail-edit"), not yet in the API types. */
 export type FakeChooseMailEdit = (
   spec: ConfirmSpec & { mail: ConfirmMail },
-) => Promise<{ choice: "draft" | "send"; subject: string; text: string } | null>;
+) => Promise<{ choice: "draft" | "send"; subject: string; text: string; html?: string } | null>;
 
 /** `api.state`'s documents in `kept`; like prifly's, what comes back is a copy. Logs are not faked. */
 export function fakeState(kept: Map<string, string>): ExtensionStateApi {
