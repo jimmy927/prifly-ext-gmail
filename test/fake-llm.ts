@@ -23,6 +23,8 @@ export type FakeLlm = {
   reply: (request: LlmRequest) => LlmAnswer | Promise<LlmAnswer>;
   /** The launcher ids the extension told prifly to ask again, in order. */
   changed: string[];
+  /** The redraws that only show or clear "asking the model" on a card. */
+  progress: string[];
   /** How many asks are under way now, and the most there were at once: prifly allows one. */
   active: number;
   maxActive: number;
@@ -40,6 +42,7 @@ export const fakeLlm = (reply: FakeLlm["reply"] = quiet): FakeLlm => ({
   requests: [],
   reply,
   changed: [],
+  progress: [],
   active: 0,
   maxActive: 0,
 });
@@ -144,7 +147,8 @@ export const prifly =
       });
     }
     if (launchStatus) {
-      Object.assign(api, { launchChanged: (id: string) => void llm.changed.push(id) });
+      Object.assign(api, { launchChanged: (id: string, why?: string) =>
+          void (why === "progress" ? llm.progress : llm.changed).push(id) });
     }
   };
 

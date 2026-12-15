@@ -46,6 +46,8 @@ export type JudgeOptions = {
 export type Judge = {
   /** What the model last said about this mail (`mailKey`), whatever its key. */
   stored(key: string): Judged | undefined;
+  /** The mail is being asked about now: the board says so on its card. */
+  asking(key: string): boolean;
   /** Starts a run in the background when some mail is due; never waits for it. */
   consider(): void;
   /** After this nothing is stored, called or armed. */
@@ -94,10 +96,13 @@ export function createJudge(api: ExtensionApi, options: JudgeOptions): Judge {
   let hourLong = false;
   let remembered = false;
   let wanted = false;
+  /** The mails (`mailKey`) of the ask under way. */
+  let asking = new Set<string>();
 
-  const redraw = (): void => {
+  /** `progress`: only the card's "asking" line came or went (prifly ignores the word). */
+  const redraw = (why?: "progress"): void => {
     try {
-      (api as StatusApi).launchChanged?.(LAUNCHER);
+      (api as StatusApi).launchChanged?.(LAUNCHER, why);
     } catch {
       api.log("launch_changed_failed");
     }
@@ -160,6 +165,8 @@ export function createJudge(api: ExtensionApi, options: JudgeOptions): Judge {
     const { read, skipped } = await readSome(at.client(accountOf(at) ?? ""), open);
     if (!alive(at)) return { outcome: "nothing", asked: 0 };
     if (read.length === 0) return noneRead(skipped);
+    asking = new Set(read.map(({ context }) => context.key));
+    redraw("progress");
     const { outcome, answered } = await askModel(ask, stockholmDay(started), read);
     if (!alive(at)) return { outcome, asked: read.length };
     hourLong = outcome === "no-model" || outcome === "not-allowed";
@@ -176,6 +183,10 @@ export function createJudge(api: ExtensionApi, options: JudgeOptions): Judge {
       ended = await attempt(at, started);
     } finally {
       running = false;
+      if (asking.size > 0) {
+        asking = new Set();
+        if (!stopped) redraw("progress");
+      }
       if (!stopped) {
         api.log("judged", {
           mails: ended.asked,
@@ -227,6 +238,7 @@ export function createJudge(api: ExtensionApi, options: JudgeOptions): Judge {
 
   return {
     stored: (key) => memory.get(key),
+    asking: (key) => asking.has(key),
     consider,
     stop() {
       stopped = true;

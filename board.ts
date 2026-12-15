@@ -6,13 +6,20 @@
 import type { LaunchBoard, LaunchChoice } from "@prifly/extension-api";
 import { searchable } from "./find-session";
 import { judgingOf } from "./judging";
-import type { StatusChoice } from "./launch-status";
+import { hasBusyStatus, type LaunchStatus, type StatusChoice } from "./launch-status";
 import { cardActions } from "./mail-actions";
 import { type MailFace, mailTime, mailUrl, short } from "./mail-face";
 import { canRemember, mailKey, sessionsOf } from "./mail-state";
 import { contextOf, statusOf } from "./mail-status";
 import { COLUMN_MAX, type MailWorld, type Trouble } from "./mail-world";
 import { signIn } from "./sign-in";
+
+/** Shown on a card while the model is asked whose move it is. */
+const asking = (world: MailWorld): LaunchStatus => ({
+  tone: "muted",
+  text: "Asking the model whose move it is…",
+  ...(hasBusyStatus(world.api) ? { busy: true } : {}),
+});
 
 const SIGN_IN = "setup:sign-in";
 const RETRY = "setup:retry";
@@ -83,6 +90,7 @@ function card(world: MailWorld, account: string, face: MailFace, group: string):
     judging === null
       ? null
       : (finder?.status(key) ??
+        (judging.judge.asking(key) ? asking(world) : null) ??
         statusOf(
           account,
           contextOf(world.api, world.state, account, face),

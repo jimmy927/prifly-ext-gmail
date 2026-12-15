@@ -99,6 +99,12 @@ test("the board is drawn at once with what is known, and drawn again when the mo
   expect(first.items.map((each) => each.status)).toEqual([undefined, undefined]);
   await until(() => llm.requests.length === 1);
   expect(llm.changed).toEqual([]);
+  // ...and the cards say so, until it has answered
+  expect(llm.progress).toEqual(["mail"]);
+  expect((await board()).items.map((each) => each.status?.text)).toEqual([
+    "Asking the model whose move it is…",
+    "Asking the model whose move it is…",
+  ]);
   gate.resolve(
     bySubject({
       "Plans för Tuesday": ["reader", "Answer Ada about Tuesday"],
