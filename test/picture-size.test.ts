@@ -99,11 +99,18 @@ test("jpeg: over and under the cap, and an EXIF turn counts as the displayed wid
   ).toMatch(tag(680));
 });
 
-test("gif and the three webp kinds are measured", async () => {
+test("a gif is measured", async () => {
   expect((await draftWith(gifBytes(320, 100), "gif")).html).toMatch(tag(320));
-  expect((await draftWith(webpBytes("VP8 ", 1000, 300), "webp")).html).toMatch(tag(680));
-  expect((await draftWith(webpBytes("VP8L", 450, 300), "webp")).html).toMatch(tag(450));
-  expect((await draftWith(webpBytes("VP8X", 250, 300), "webp")).html).toMatch(tag(250));
+});
+
+test("a webp is refused as an inline picture, by its name and by its bytes, before any card", async () => {
+  for (const ext of ["webp", "png"]) {
+    const { w, answer } = await draftWith(webpBytes("VP8 ", 1000, 300), ext);
+    expect(answer).toContain("is a webp picture, which classic Outlook cannot draw");
+    expect(answer).toContain("convert it to PNG or JPEG");
+    expect(w.confirms).toEqual([]);
+    expect(w.writes()).toEqual([]);
+  }
 });
 
 test("a file is judged by its bytes, not its extension", async () => {
@@ -174,7 +181,7 @@ test("a damaged file is refused before any card, and nothing is written", async 
       inline_images: [{ ...bad, name: "x" }],
     });
     expect(answer).toBe(
-      `Not done: ${bad.path} is not a picture a mail client can draw (damaged, or not really a png, jpeg, gif or webp).`,
+      `Not done: ${bad.path} is not a picture a mail client can draw (damaged, or not really a png, jpeg or gif).`,
     );
   }
   expect(w.confirms).toEqual([]);

@@ -17,6 +17,7 @@ import {
   type RichMail,
   richBody,
 } from "./mail-html";
+import { mailText, tooWide } from "./mail-layout";
 import {
   type FileAttachment,
   type InlineImage,
@@ -34,11 +35,20 @@ const IMAGE_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
-  ".webp": "image/webp",
 };
+
+const WEBP_REFUSAL =
+  "is a webp picture, which classic Outlook cannot draw: convert it to PNG or JPEG and pass that file.";
+
+/** Whether the bytes are a webp file, whatever its name says. */
+const isWebp = (bytes: Uint8Array): boolean =>
+  bytes.length >= 12 &&
+  String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" &&
+  String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
 
 const TYPES: Record<string, string> = {
   ...IMAGE_TYPES,
+  ".webp": "image/webp",
   ".pdf": "application/pdf",
   ".txt": "text/plain",
   ".md": "text/markdown",
@@ -62,28 +72,51 @@ export const INLINE_IMAGES_PROPERTY = {
   items: {
     type: "object",
     properties: {
-      name: { type: "string", description: "The name the body's [image:name] marker uses." },
-      path: { type: "string", description: "Absolute path of a png, jpeg, gif or webp file." },
+      name: {
+        type: "string",
+        description: "The name the [image:name] marker in `body` or `html` uses.",
+      },
+      path: { type: "string", description: "Absolute path of a png, jpeg or gif file." },
     },
     required: ["name", "path"],
     additionalProperties: false,
   },
   description:
-    "Pictures that show inside the mail, each at a line of its own in `body` reading [image:name]. A picture is shown at most 680 px wide and never enlarged, whatever its pixels: pass the file as it is and do not size it yourself. For a screenshot whose text must be read, capture or crop to the part that matters, at most about 950 CSS px wide (a whole wide page becomes too small to read); a scale of 1.5 or 2 keeps it sharp.",
+    "Pictures that show inside the mail, each at a line of its own in `body` or `html` reading [image:name] (in `html` as its own paragraph, `<p>[image:name]</p>`). A picture is shown at most 680 px wide and never enlarged, whatever its pixels: pass the file as it is and do not size it yourself. For a screenshot whose text must be read, capture or crop to the part that matters, at most about 950 CSS px wide (a whole wide page becomes too small to read); a scale of 1.5 or 2 keeps it sharp.",
 };
 
-/** A mail tool's `body`: plain text, never Markdown. */
+/** A mail tool's `body`: plain text, never Markdown; given instead of `html`. */
 export const BODY_PROPERTY = {
   type: "string",
   description:
-    "Plain text exactly as the recipient reads it. Markdown is refused: `**`, `*…*`, `#` headings and `[text](url)` would show as typed. For bold, headings, links or a table, pass `html`.",
+    "The mail as plain text exactly as the recipient reads it, for a short mail with no formatting. Pass `body` or `html`, one of them. Markdown is refused: `**`, `*…*`, `#` headings and `[text](url)` would show as typed. For a table, list, bold, heading, link or picture pass `html` instead.",
 };
 
 export const HTML_PROPERTY = {
   type: "string",
   description:
-    "Optional HTML body, which may hold [image:name] markers; then `body` stays the plain-text alternative. Required for any formatting such as a table, bold or links: a mail is plain text or HTML, never Markdown, and Markdown in `body` is refused. Left out with inline_images: `body` becomes HTML as paragraphs, line breaks and `- ` bullets only.",
+    "The mail as plain HTML tags with no style, class or colour (<p>, <br>, <b>, <i>, <a href>, <ul>, <ol>, <li>, <h3>, <table> with <tr>, <th>, <td>), which may hold [image:name] markers. Pass `html` or `body`, one of them. The tool adds one fixed style and makes the plain-text copy itself. A mail is plain text or HTML, never Markdown. A table of more than 4 columns is refused. If both are given, `html` is used and `body` ignored.",
 };
+
+/** Why a mail tool has no mail to send: neither `body` nor `html`, or an `html` with no words. */
+const NO_MAIL = "Not done: pass `body` (plain text) or `html` (a formatted mail), one of them.";
+
+/**
+ * The text of the mail the arguments hold: `html` as plain text when it is
+ * given (then `body` is ignored), else `body`.
+ */
+export function mailBody(args: Args): string {
+  const html = untrimmed(args, "html");
+  return html.trim() === "" ? untrimmed(args, "body") : mailText(html);
+}
+
+/** The refusal for a mail with no words (`body` is what `mailBody` made), or null. */
+export function noMail(args: Args, body: string): string | null {
+  if (untrimmed(args, "html").trim() === "" && untrimmed(args, "body").trim() === "") {
+    return NO_MAIL;
+  }
+  return body.trim() === "" ? "Not done: the `html` has no visible text." : null;
+}
 
 export function size(bytes: number): string {
   return bytes >= 1024 * 1024
@@ -116,13 +149,16 @@ async function localImage(entry: Args): Promise<ImageFile | string> {
   const path = typeof entry["path"] === "string" ? entry["path"].trim() : "";
   if (name === "" || path === "") return "Not done: every inline image needs a name and a path.";
   if (!isAbsolute(path)) return `Not done: ${path} is not an absolute path.`;
-  const mimeType = IMAGE_TYPES[extname(path).toLowerCase()];
-  if (mimeType === undefined) return `Not done: ${path} is not a png, jpeg, gif or webp image.`;
+  const extension = extname(path).toLowerCase();
+  if (extension === ".webp") return `Not done: ${path} ${WEBP_REFUSAL}`;
+  const mimeType = IMAGE_TYPES[extension];
+  if (mimeType === undefined) return `Not done: ${path} is not a png, jpeg or gif image.`;
   try {
     const bytes = new Uint8Array(await readFile(path));
+    if (isWebp(bytes)) return `Not done: ${path} ${WEBP_REFUSAL}`;
     const size = pictureSize(bytes);
     if (size === null) {
-      return `Not done: ${path} is not a picture a mail client can draw (damaged, or not really a png, jpeg, gif or webp).`;
+      return `Not done: ${path} is not a picture a mail client can draw (damaged, or not really a png, jpeg or gif).`;
     }
     return { name, filename: basename(path), mimeType, bytes, width: size.width };
   } catch (error) {
@@ -174,19 +210,25 @@ export type MailContent = {
   html: string;
 };
 
-/** What the tool arguments make of `body`: its files, pictures and HTML, or why it cannot go. */
+/**
+ * What the tool arguments make of the mail (`body` is `mailBody(args)`): its
+ * files, pictures and HTML, or why it cannot go. With `html` that is the mail
+ * and `body` is not read.
+ */
 export async function mailContent(
   args: Args,
   body: string,
   more: FileAttachment[] = [],
 ): Promise<MailContent | string> {
+  const html = untrimmed(args, "html");
+  const wide = html.trim() === "" ? null : tooWide(html);
+  if (wide !== null) return wide;
   const files = await filesFor(args, more);
   if (typeof files === "string") return files;
   const imageFiles = await localImages(args);
   if (typeof imageFiles === "string") return imageFiles;
   const big = tooBig([...files, ...imageFiles]);
   if (big !== null) return big;
-  const html = untrimmed(args, "html");
   const markdown = html.trim() === "" ? markdownInBody(body) : null;
   if (markdown !== null) return markdownRefusal(markdown);
   const rich: RichMail | string | null = richBody(body, html, imageFiles);

@@ -81,7 +81,7 @@ test("a message with missing fields parses to empty values", () => {
 
 test("htmlToText drops styles and decodes entities", () => {
   expect(htmlToText("<style>p{}</style><p>a &lt; b</p><p>&#65;&nbsp;&#x42;</p>")).toBe(
-    "a < b\nA B",
+    "a < b\n\nA B",
   );
 });
 

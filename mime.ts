@@ -6,6 +6,7 @@
  */
 
 import type { GmailMessage, Header, Part } from "./gmail-types";
+import { mailText } from "./mail-layout";
 
 export type AttachmentInfo = {
   filename: string;
@@ -47,38 +48,9 @@ export function headerValue(headers: Header[], name: string): string {
   return headers.find((each) => each.name.toLowerCase() === wanted)?.value ?? "";
 }
 
-const ENTITIES: Record<string, string> = {
-  nbsp: " ",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-};
-
-function unescapeHtml(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-    if (name.startsWith("#")) {
-      const code =
-        name[1]?.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : whole;
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole;
-  });
-}
-
-/** HTML as readable text: block tags become line breaks, the rest of the tags go. */
+/** HTML as readable text, the same as the plain copy of a mail this extension sends (see mailText). */
 export function htmlToText(html: string): string {
-  const stripped = html
-    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6]|table|blockquote)>/gi, "\n")
-    .replace(/<[^>]+>/g, "");
-  return unescapeHtml(stripped)
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return mailText(html);
 }
 
 type Collected = { plain: string[]; html: string[]; attachments: AttachmentInfo[] };

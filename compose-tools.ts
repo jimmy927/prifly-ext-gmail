@@ -48,8 +48,10 @@ import {
   INLINE_IMAGES_PROPERTY,
   type MailContent,
   type MailEnvelope,
+  mailBody,
   mailContent,
   mailDetails,
+  noMail,
 } from "./outgoing";
 import {
   type Args,
@@ -153,7 +155,7 @@ async function writeReply(client: GmailClient, reply: Reply, choice: MailChoice)
 function draftReplyTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_draft_reply",
-    description: `Proposes a reply inside a Gmail thread, threaded under its last message; \`all\` (default true) also keeps everyone else on Cc. Local files can be attached and pictures shown inline (inline_images, each at an [image:name] line of the body); such a draft survives being opened and sent from Gmail's web editor. Pass replace_draft_id to change an earlier draft instead of adding a second (sent, that draft goes out once and leaves Drafts). ${READER_DECIDES}`,
+    description: `Proposes a reply inside a Gmail thread, threaded under its last message; \`all\` (default true) also keeps everyone else on Cc. Local files can be attached and pictures shown inline (inline_images, each at an [image:name] marker in body or html); such a draft survives being opened and sent from Gmail's web editor. Pass replace_draft_id to change an earlier draft instead of adding a second (sent, that draft goes out once and leaves Drafts). ${READER_DECIDES}`,
     inputSchema: schema(
       {
         thread_id: { type: "string" },
@@ -166,7 +168,7 @@ function draftReplyTool(getApi: () => ExtensionApi | null): ExtensionTool {
         names: NAMES_PROPERTY,
         not_names: NOT_NAMES_PROPERTY,
       },
-      ["thread_id", "body", "names"],
+      ["thread_id", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => draftReply(args, session)),
   };
@@ -174,8 +176,10 @@ function draftReplyTool(getApi: () => ExtensionApi | null): ExtensionTool {
 
 async function draftReply(args: Args, { api, client, account }: Session): Promise<string> {
   const id = text(args, "thread_id");
-  const body = untrimmed(args, "body");
-  if (id === "" || body.trim() === "") return "thread_id and body are required.";
+  const body = mailBody(args);
+  if (id === "") return "thread_id is required.";
+  const empty = noMail(args, body);
+  if (empty !== null) return empty;
   const content = await mailContent(args, body);
   if (typeof content === "string") return content;
   const plan = await planReply(client, account, id, args["all"] !== false);
@@ -213,7 +217,7 @@ const newChoice = (mail: { to: string; subject: string }, content: MailContent) 
 function newDraftTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_new_draft",
-    description: `Proposes a new mail (not a reply). Local files can be attached and pictures shown inline (inline_images, each at an [image:name] line of the body); such a draft survives being opened and sent from Gmail's web editor. ${READER_DECIDES}`,
+    description: `Proposes a new mail (not a reply). Local files can be attached and pictures shown inline (inline_images, each at an [image:name] marker in body or html); such a draft survives being opened and sent from Gmail's web editor. ${READER_DECIDES}`,
     inputSchema: schema(
       {
         to: { type: "string", description: "Addresses, separated by commas." },
@@ -226,7 +230,7 @@ function newDraftTool(getApi: () => ExtensionApi | null): ExtensionTool {
         names: NAMES_PROPERTY,
         not_names: NOT_NAMES_PROPERTY,
       },
-      ["to", "subject", "body", "names"],
+      ["to", "subject", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => newDraft(args, session)),
   };
@@ -234,8 +238,10 @@ function newDraftTool(getApi: () => ExtensionApi | null): ExtensionTool {
 
 async function newDraft(args: Args, { api, client, account }: Session): Promise<string> {
   const to = text(args, "to");
-  const body = untrimmed(args, "body");
-  if (to === "" || body.trim() === "") return "to and body are required.";
+  const body = mailBody(args);
+  if (to === "") return "to is required.";
+  const empty = noMail(args, body);
+  if (empty !== null) return empty;
   const content = await mailContent(args, body);
   if (typeof content === "string") return content;
   const mail = { to, cc: text(args, "cc"), subject: text(args, "subject"), body: content.text };
@@ -263,7 +269,7 @@ async function newDraft(args: Args, { api, client, account }: Session): Promise<
 function sendTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_send",
-    description: `Proposes a new mail (not a reply) to send, with local files attached and pictures shown inline (inline_images, each at an [image:name] line of the body) if given. The card shows the recipients, subject, text, pictures and files. ${READER_DECIDES}`,
+    description: `Proposes a new mail (not a reply) to send, with local files attached and pictures shown inline (inline_images, each at an [image:name] marker in body or html) if given. The card shows the recipients, subject, text, pictures and files. ${READER_DECIDES}`,
     inputSchema: schema(
       {
         to: { type: "string", description: "Addresses, separated by commas." },
@@ -277,7 +283,7 @@ function sendTool(getApi: () => ExtensionApi | null): ExtensionTool {
         names: NAMES_PROPERTY,
         not_names: NOT_NAMES_PROPERTY,
       },
-      ["to", "subject", "body", "names"],
+      ["to", "subject", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => sendNew(args, session)),
   };
@@ -289,9 +295,11 @@ async function sendNew(args: Args, { api, client, account }: Session): Promise<s
     cc: text(args, "cc"),
     bcc: text(args, "bcc"),
     subject: text(args, "subject"),
-    body: untrimmed(args, "body"),
+    body: mailBody(args),
   };
-  if (mail.to === "" || mail.body.trim() === "") return "to and body are required.";
+  if (mail.to === "") return "to is required.";
+  const empty = noMail(args, mail.body);
+  if (empty !== null) return empty;
   const content = await mailContent(args, mail.body);
   if (typeof content === "string") return content;
   const unnamed = await checkMailNames(
@@ -323,7 +331,7 @@ async function sendNew(args: Args, { api, client, account }: Session): Promise<s
 function replyTool(getApi: () => ExtensionApi | null): ExtensionTool {
   return {
     name: "gmail_reply",
-    description: `Proposes a reply in a Gmail thread to send, to its last message; \`all\` (default true) keeps everyone else on Cc. Local files are attached and pictures shown inline (inline_images, each at an [image:name] line of the body) if given. The card shows the recipients, subject, text, pictures and files. ${READER_DECIDES}`,
+    description: `Proposes a reply in a Gmail thread to send, to its last message; \`all\` (default true) keeps everyone else on Cc. Local files are attached and pictures shown inline (inline_images, each at an [image:name] marker in body or html) if given. The card shows the recipients, subject, text, pictures and files. ${READER_DECIDES}`,
     inputSchema: schema(
       {
         thread_id: { type: "string" },
@@ -335,7 +343,7 @@ function replyTool(getApi: () => ExtensionApi | null): ExtensionTool {
         names: NAMES_PROPERTY,
         not_names: NOT_NAMES_PROPERTY,
       },
-      ["thread_id", "body", "names"],
+      ["thread_id", "names"],
     ),
     call: (args) => withGmail(getApi(), args, (session) => sendReply(args, session)),
   };
@@ -343,8 +351,10 @@ function replyTool(getApi: () => ExtensionApi | null): ExtensionTool {
 
 async function sendReply(args: Args, { api, client, account }: Session): Promise<string> {
   const id = text(args, "thread_id");
-  const body = untrimmed(args, "body");
-  if (id === "" || body.trim() === "") return "thread_id and body are required.";
+  const body = mailBody(args);
+  if (id === "") return "thread_id is required.";
+  const empty = noMail(args, body);
+  if (empty !== null) return empty;
   const content = await mailContent(args, body);
   if (typeof content === "string") return content;
   const plan = await planReply(client, account, id, args["all"] !== false);

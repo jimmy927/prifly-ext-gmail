@@ -4,6 +4,7 @@
  * markers resolved. Pure; the files are read by the tools.
  */
 
+import { mailText, styledMail } from "./mail-layout";
 import type { InlineImage } from "./mime";
 
 /** An image as the tool read it, before it gets its Content-ID. */
@@ -140,7 +141,7 @@ export const markdownRefusal = (found: string, field = "body", htmlOption = true
   const plain = `write \`${field}\` as the words alone (emphasis from the sentence, a heading as a line of its own, a link as the bare URL)`;
   const head = `Not done: \`${field}\` holds Markdown (\`${found}\`), which no mail client draws: the recipient would see the asterisks and brackets. A mail is plain text or HTML.`;
   if (!htmlOption) return `${head} Please ${plain}.`;
-  return `${head} Either ${plain}, or pass the formatting as HTML in \`html\` (<b>, <h3>, <a href>, <table>, with [image:name] markers there if there are pictures) and keep \`body\` as its plain-text version.`;
+  return `${head} Either ${plain} (and no formatting), or pass the whole mail as HTML in \`html\` instead of \`body\` (<p>, <b>, <h3>, <a href>, <ul>, <table>, with [image:name] markers there if there are pictures): the tool makes the plain-text copy itself.`;
 };
 
 /** The names in the markers on a line of their own (`lines`) or anywhere in the text. */
@@ -183,23 +184,27 @@ function markerProblem(
  */
 export function richBody(body: string, html: string, files: ImageFile[]): RichMail | string | null {
   const htmlGiven = html.trim() !== "";
-  const bodyMarkers = markerNames(body, true);
+  const bodyMarkers = htmlGiven ? [] : markerNames(body, true);
   if (files.length === 0 && !htmlGiven && bodyMarkers.length === 0) return null;
   const names = files.map((each) => each.name);
   const problem = markerProblem(names, bodyMarkers, markerNames(html, false), htmlGiven);
   if (problem !== null) return problem;
   const images = files.map((each) => ({ ...each, id: newImageId() }));
   const byName = new Map(images.map((each) => [each.name, each]));
-  const text = body
-    .split(/\r?\n/)
-    .map((line) => {
-      const marker = MARKER_LINE.exec(line);
-      return marker === null ? line : `[image: ${marker[1]}]`;
-    })
-    .join("\n");
-  const withImages = html.replace(MARKER_ANY, (_, name: string) => {
+  if (!htmlGiven) {
+    const text = body
+      .split(/\r?\n/)
+      .map((line) => {
+        const marker = MARKER_LINE.exec(line);
+        return marker === null ? line : `[image: ${marker[1]}]`;
+      })
+      .join("\n");
+    return { text, html: styledMail(textToHtml(body, images)), images };
+  }
+  // With `html` the mail is the html: its plain copy is made from it, and `body` is not read.
+  const withImages = styledMail(html).replace(MARKER_ANY, (_, name: string) => {
     const image = byName.get(name);
     return image === undefined ? "" : imageTag(image);
   });
-  return { text, html: htmlGiven ? withImages : textToHtml(body, images), images };
+  return { text: mailText(withImages), html: withImages, images };
 }

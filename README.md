@@ -239,28 +239,58 @@ Full names must belong together: each run of two or more adjacent capitalised wo
 
 ### Markdown is refused
 
-A mail is plain text or HTML, and no mail client draws Markdown. Without `html`,
-a `body` (or a forward's `note`) that holds `**bold**`, `__bold__`, `*italics*`,
-a `#` heading, a `[text](https://…)` link or a Markdown table is refused with
-"Not done: …" quoting the snippet, before any card. Bullets (`- ` / `* `),
-`5 * 3`, `snake_case` and `[image:name]` marker lines pass. With `html` given
-the same `body` goes through, as the plain-text version. What the reader types
-on the card is never refused.
+A mail is plain text or HTML, and no mail client draws Markdown, so Markdown is
+not an input format anywhere. A `body` (or a forward's `note`) that holds
+`**bold**`, `__bold__`, `*italics*`, a `#` heading, a `[text](https://…)` link
+or a Markdown table is refused with "Not done: …" quoting the snippet, before
+any card, and the message says to write the words alone or to pass the whole
+mail as `html` instead. Bullets (`- ` / `* `), `5 * 3`, `snake_case` and
+`[image:name]` marker lines pass. With `html` given, `body` is ignored, so
+nothing in it is read. What the reader types on the card is never refused.
+
+### Body or html
+
+The four mail tools with `html` (`gmail_send`, `gmail_reply`, `gmail_new_draft`,
+`gmail_draft_reply`) take `body` or `html`; neither is required in the schema,
+and a call with neither (or an `html` with no visible text) is refused. A short
+mail with no formatting is `body`, plain text alone. Any mail with a table, list,
+bold, heading, link or picture is `html`, written as plain tags with no `style`,
+class or colour. If both are given (a session on an older prompt), `html` wins
+and `body` is ignored.
+
+The tool, not the session, does the rest (`mail-layout.ts`, the same file the
+Outlook extension holds):
+
+- `styledMail` puts one fixed inline style on every tag that has none of its own
+  (a mail designed by hand keeps its look), in a wrapper that gives loose text
+  the same font. The `html` that goes out is `styledMail(html)` with the
+  `[image:name]` markers replaced by pictures; the same style is put on the HTML
+  made from a `body` that has `inline_images`.
+- `mailText` makes the `text/plain` copy from that HTML: blocks apart, `- ` and
+  `1. ` on list items, a table row on one line with ` | ` between its cells, a
+  link as its words and then its address, each picture marker line as
+  `[image: name]`. The editable card rebuilds the mail from that text.
+- `tooWide` refuses a table of more than 4 columns before any card (a table with
+  its own `style` is a designed mail's and passes).
+
+`htmlToText` in `mime.ts`, which reads an HTML-only message and the `html` of the
+name check, uses `mailText` too, so table cells are no longer glued together.
 
 ### Pictures and files in a mail
 
-`inline_images` is a list of `{ name, path }` (absolute paths of png, jpeg,
-gif or webp files). Each picture shows where `body` has `[image:name]` on a
-line of its own; the tool refuses (no card, nothing written) when a marker
+`inline_images` is a list of `{ name, path }` (absolute paths of png, jpeg or
+gif files; a webp is refused, since classic Outlook cannot draw it: convert it
+to PNG or JPEG). Each picture shows where `body` or `html` has `[image:name]` on
+a line of its own (in `html` as its own paragraph); the tool refuses (no card, nothing written) when a marker
 names no image, an image has no marker, or a path is relative, unreadable or
 not a picture (judged by its bytes, not its extension: a damaged file, or one
-that is not really a png, jpeg, gif or webp, is refused). The mail then goes out as `multipart/alternative` (plain text
+that is not really a png, jpeg or gif, is refused). The mail then goes out as `multipart/alternative` (plain text
 and HTML) inside `multipart/related` with the pictures, inside
 `multipart/mixed` when there are `attachments` too. Without `html`, the HTML
-is made from `body`: blank lines split paragraphs, a single line break
+is made from `body`, in the fixed style: blank lines split paragraphs, a single line break
 becomes `<br>`, `- ` / `* ` lines a list, numbered lines (`1. `) stay text with
-their numbers as written, everything escaped. With `html` (which may hold the same markers), `body`
-stays the plain-text alternative. Each picture is shown at min(680, its own
+their numbers as written, everything escaped. With `html` (which may hold the same markers) the mail is the html, and its plain-text
+copy is made from it. Each picture is shown at min(680, its own
 width) CSS pixels, never enlarged, as `width="680" style="width:680px;max-width:100%;height:auto"`:
 Outlook for Windows reads only the attribute, Apple Mail only the CSS, and
 `max-width` shrinks it on a phone. The bytes are sent as they are, so it stays
@@ -329,8 +359,9 @@ file, 120 per function, cognitive complexity 15, no `any`, no `!`).
 | `connection.ts` | Picks the connection; the texts for no connection, an ended grant and an HTTP error |
 | `gmail.ts`, `gmail-types.ts` | The REST client over `api.connections.fetch`, and tolerant parsers of its answers |
 | `mime.ts` | Reads a message into text and attachments; builds the RFC 822 reply, new mail and forward, with files and inline pictures; checks a saved copy for lost parts |
+| `mail-layout.ts` | The fixed style put on a session's plain HTML tags, the plain-text copy made from HTML, and the refusal of a table too wide for a phone (the Outlook extension holds the same file) |
 | `mail-html.ts` | The `[image:name]` markers, the HTML made from a plain body, and the size a picture is shown at |
-| `image-size.ts` | A picture's displayed size from its bytes (png, gif, jpeg with EXIF turn, webp) |
+| `image-size.ts` | A picture's displayed size from its bytes (png, gif, jpeg with EXIF turn) |
 | `outgoing.ts` | Reads the local files and pictures a tool names, the card text that lists them, and the read-back after a save or send |
 | `save.ts` | A thread as Markdown, and on disk with its attachments |
 | `prompt.md` | The rules added to every session |

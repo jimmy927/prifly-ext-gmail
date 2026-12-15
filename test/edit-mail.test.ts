@@ -227,7 +227,6 @@ test("a subject-only edit keeps the session's HTML and its picture", async () =>
     to: "x@example.com",
     subject: "Pics",
     not_names: ["Pics", "Session", "Plain"],
-    body: "Plain alternative",
     html: "<h1>Session HTML</h1>[image:shot]",
     inline_images: [{ name: "shot", path: shot }],
   });
@@ -239,8 +238,8 @@ test("a subject-only edit keeps the session's HTML and its picture", async () =>
     "image/png",
   ]);
   const alternative = mail.parts?.[0];
-  expect(textOf(alternative?.parts?.[0] as Payload)).toBe("Plain alternative");
-  expect(textOf(alternative?.parts?.[1] as Payload)).toStartWith("<h1>Session HTML</h1><img");
+  expect(textOf(alternative?.parts?.[0] as Payload)).toBe("Session HTML\n\n[image: shot]");
+  expect(textOf(alternative?.parts?.[1] as Payload)).toContain("Session HTML</h1><img");
 });
 
 test("without the editable card, the two-way card then the confirm card are used as before", async () => {

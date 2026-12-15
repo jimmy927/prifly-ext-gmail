@@ -71,7 +71,7 @@ test("richBody, the path of a reader's own edit, never refuses Markdown", () => 
   const rich = richBody("a **bold** and *it* word\n|---|---|", "", []);
   expect(rich).toBeNull();
   const withHtml = richBody("a **bold** word", "<p>a <b>bold</b> word</p>", []);
-  expect(typeof withHtml === "object" && withHtml?.text).toBe("a **bold** word");
+  expect(typeof withHtml === "object" && withHtml?.text).toBe("a bold word");
 });
 
 test("mailContent refuses Markdown in body without html and lets it through with html", async () => {
@@ -79,5 +79,5 @@ test("mailContent refuses Markdown in body without html and lets it through with
   const refused = await mailContent({}, body);
   expect(refused).toBe(markdownRefusal("a **bold** word"));
   const ok = await mailContent({ html: "<p>a <b>bold</b> word</p>" }, body);
-  expect(typeof ok === "object" && ok.text).toBe(body);
+  expect(typeof ok === "object" && ok.text).toBe("a bold word");
 });

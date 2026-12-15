@@ -196,8 +196,8 @@ test("richBody resolves markers in the plain and the HTML version, with unique i
 test("richBody with an html argument keeps it and replaces its markers", () => {
   const rich = richBody("plain", "<div>Look [image:a] here</div>", files("a"));
   if (rich === null || typeof rich === "string") throw new Error(`Not rich: ${rich}`);
-  expect(rich.html).toMatch(/^<div>Look <img src="cid:ii_[0-9a-f]{12}" alt="a"[^>]*> here<\/div>$/);
-  expect(rich.text).toBe("plain");
+  expect(rich.html).toMatch(/<div>Look <img src="cid:ii_[0-9a-f]{12}" alt="a"[^>]*> here<\/div>/);
+  expect(rich.text).toBe("Look [image: a] here");
 });
 
 test("a Markdown table in body is found, also beside a picture marker, and passes with html", () => {
@@ -205,7 +205,7 @@ test("a Markdown table in body is found, also beside a picture marker, and passe
   expect(markdownInBody(table)).toBe("|---|:---:|---|");
   expect(markdownInBody(`${table}\n[image:a]`)).toBe("|---|:---:|---|");
   const rich = richBody(table, "<table><tr><td>1</td></tr></table>", []);
-  expect(typeof rich === "object" && rich?.html).toContain("<table>");
+  expect(typeof rich === "object" && rich?.html).toContain("<table style=");
   expect(hasMarkdownTable("a | b\n--- | ---")).toBe(true);
   expect(hasMarkdownTable("Hej\n---\nmvh")).toBe(false);
   expect(hasMarkdownTable("price | 10 kr")).toBe(false);
@@ -343,13 +343,13 @@ test("an html argument is the HTML version, shown on the card, with the body as 
   await w.call("gmail_new_draft", {
     to: "a@example.com",
     subject: "s",
-    body: "plain\n[image:one]",
+    body: "ignored\n[image:one]",
     html: "<h1>Hi</h1>[image:one]",
     inline_images: await pictures("one"),
   });
   const root = lastDraft(w);
-  expect(text(child(root, 0, 0))).toBe("plain\n[image: one]");
-  expect(text(child(root, 0, 1))).toMatch(/^<h1>Hi<\/h1><img src="cid:ii_[0-9a-f]{12}"/);
+  expect(text(child(root, 0, 0))).toBe("Hi\n\n[image: one]");
+  expect(text(child(root, 0, 1))).toMatch(/Hi<\/h1><img src="cid:ii_[0-9a-f]{12}"/);
   expect(w.confirms[0]?.spec.details).toContain("HTML version:\n<h1>Hi</h1>[image:one]");
 });
 
@@ -434,7 +434,7 @@ test("an image path that is relative, unreadable or not an image is refused befo
     w.call("gmail_new_draft", { ...base, inline_images: [{ name: "one", path }] });
   expect(await refuse("one.png")).toContain("is not an absolute path");
   expect(await refuse(join(temp, "gone.png"))).toContain("cannot read");
-  expect(await refuse(join(temp, "notes.pdf"))).toContain("not a png, jpeg, gif or webp image");
+  expect(await refuse(join(temp, "notes.pdf"))).toContain("not a png, jpeg or gif image");
   expect(await w.call("gmail_new_draft", { ...base, inline_images: "one.png" })).toContain(
     "must be a list",
   );
