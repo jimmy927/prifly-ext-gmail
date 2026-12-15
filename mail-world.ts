@@ -10,6 +10,7 @@ import type { ExtensionApi, ExtensionConnection } from "@prifly/extension-api";
 import { pickConnection } from "./connection";
 import { failureText, type GmailClient, type GmailResult, gmailClient } from "./gmail";
 import { isRecord, str } from "./gmail-types";
+import type { StatusApi } from "./launch-status";
 import { mailChip } from "./mail-chip";
 import { getJson, type MailFace, type MailRef, mailFaces, mailRefs } from "./mail-face";
 import {
@@ -22,7 +23,6 @@ import {
   readState,
   sessionOf,
 } from "./mail-state";
-import type { StatusApi } from "./launch-status";
 import { ReplyWaits } from "./reply-wait";
 
 export const LAUNCHER = "mail";
@@ -212,7 +212,8 @@ export class MailWorld {
     box.faces = new Map(box.faces).set(thread, next);
     const without = (list: string[]) => list.filter((id) => id !== thread);
     box.starred = next.starred ? [...new Set([thread, ...box.starred])] : without(box.starred);
-    box.unread = next.unread && next.inbox ? [...new Set([thread, ...box.unread])] : without(box.unread);
+    box.unread =
+      next.unread && next.inbox ? [...new Set([thread, ...box.unread])] : without(box.unread);
     this.draw();
     this.redrawBoard();
     return () => {

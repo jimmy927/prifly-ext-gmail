@@ -147,8 +147,10 @@ export const prifly =
       });
     }
     if (launchStatus) {
-      Object.assign(api, { launchChanged: (id: string, why?: string) =>
-          void (why === "progress" ? llm.progress : llm.changed).push(id) });
+      Object.assign(api, {
+        launchChanged: (id: string, why?: string) =>
+          void (why === "progress" ? llm.progress : llm.changed).push(id),
+      });
     }
   };
 
