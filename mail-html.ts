@@ -32,21 +32,18 @@ function newImageId(): string {
 }
 
 /**
- * The widest a picture is shown in a mail, in CSS pixels: a screenshot of about
- * 950 CSS px at scale 1.5 then has its text about as large as the mail's own.
- */
-export const MAIL_PICTURE_WIDTH = 680;
-
-/**
- * The picture at min(680, its own width). The size is given twice because mail
- * clients disagree: Outlook for Windows (Word) reads only the `width`
- * attribute and ignores CSS width and max-width on images; Apple Mail on macOS
- * ignores the attribute on cid: images and reads the CSS; `max-width:100%`
- * shrinks it on a phone or in a narrow table cell, `height:auto` keeps its
- * proportions. No height attribute, so a shrunk picture is not squashed.
+ * The picture at its own width, shrunk only by a narrow screen, never enlarged.
+ * The size is given twice because mail clients disagree: Outlook for Windows
+ * (Word) reads only the `width` attribute and ignores CSS width and max-width
+ * on images; Apple Mail on macOS ignores the attribute on cid: images and reads
+ * the CSS; `max-width:100%` shrinks it on a phone or in a narrow table cell,
+ * `height:auto` keeps its proportions. The attribute stays at the real width,
+ * so in Outlook desktop a picture wider than the window overflows instead of
+ * being shrunk: that is the accepted tradeoff. No height attribute, so a
+ * shrunk picture is not squashed.
  */
 const imageTag = (image: InlineImage): string => {
-  const width = Math.min(MAIL_PICTURE_WIDTH, image.width);
+  const width = Math.max(1, image.width);
   return `<img src="cid:${image.id}" alt="${escapeHtml(image.name)}" width="${width}" style="width:${width}px;max-width:100%;height:auto">`;
 };
 

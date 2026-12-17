@@ -3,7 +3,6 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pictureSize } from "../image-size";
-import { MAIL_PICTURE_WIDTH } from "../mail-html";
 import { decodeBase64url } from "../mime";
 import { type Payload, parseRaw } from "./parse-raw";
 import { gifBytes, jpegBytes, pngBytes, webpBytes } from "./pictures";
@@ -73,10 +72,9 @@ async function draftWith(bytes: Uint8Array, ext = "png", html?: string) {
   return { w, answer, html: sentHtml(w) };
 }
 
-test("a 1845 px screenshot is shown 680 px wide, with the attribute and the CSS", async () => {
+test("a 1845 px screenshot is shown at its own 1845 px width, with the attribute and the CSS", async () => {
   const { html } = await draftWith(pngBytes(1845, 530));
-  expect(html).toMatch(tag(680));
-  expect(MAIL_PICTURE_WIDTH).toBe(680);
+  expect(html).toMatch(tag(1845));
   expect(html).not.toContain("height=");
 });
 
@@ -86,7 +84,7 @@ test("a small picture is not enlarged", async () => {
 });
 
 test("jpeg: over and under the cap, and an EXIF turn counts as the displayed width", async () => {
-  expect((await draftWith(jpegBytes(2000, 900), "jpg")).html).toMatch(tag(680));
+  expect((await draftWith(jpegBytes(2000, 900), "jpg")).html).toMatch(tag(2000));
   expect((await draftWith(jpegBytes(400, 900), "jpg")).html).toMatch(tag(400));
   // 1200 wide, 500 high, turned by 6: displayed 500 wide.
   for (const little of [true, false]) {
@@ -96,7 +94,7 @@ test("jpeg: over and under the cap, and an EXIF turn counts as the displayed wid
   // Orientation 1 does not swap.
   expect(
     (await draftWith(jpegBytes(1200, 500, { orientation: 1, little: true }), "jpg")).html,
-  ).toMatch(tag(680));
+  ).toMatch(tag(1200));
 });
 
 test("a gif is measured", async () => {
@@ -119,7 +117,7 @@ test("a file is judged by its bytes, not its extension", async () => {
 
 test("markers in html get the same size, and the card is given the html that goes out", async () => {
   const { w, html } = await draftWith(pngBytes(1845, 530), "png", "<h1>Hi</h1>[image:shot]");
-  expect(html).toMatch(tag(680));
+  expect(html).toMatch(tag(1845));
   expect(w.confirms[0]?.spec.mail?.html).toBe(html);
 });
 
@@ -145,7 +143,7 @@ test("a card whose text the reader edited keeps the size, also after one picture
     body: "Look:\n[image:big]\n[image:small]",
     inline_images: [big, small],
   });
-  expect(widths(sentHtml(w))).toEqual(["680", "300"]);
+  expect(widths(sentHtml(w))).toEqual(["1845", "300"]);
   w.stop();
   const w2 = started({ edit: reader((text) => text.replace("[image: big]", "")) });
   await w2.call("gmail_send", {
@@ -165,7 +163,7 @@ test("a subject-only edit keeps the size", async () => {
     html: "<p>own</p>[image:shot]",
     inline_images: [shot],
   });
-  expect(sentHtml(w)).toMatch(tag(680));
+  expect(sentHtml(w)).toMatch(tag(1845));
 });
 
 test("a damaged file is refused before any card, and nothing is written", async () => {

@@ -296,13 +296,11 @@ and HTML) inside `multipart/related` with the pictures, inside
 is made from `body`, in the fixed style: blank lines split paragraphs, a single line break
 becomes `<br>`, `- ` / `* ` lines a list, numbered lines (`1. `) stay text with
 their numbers as written, everything escaped. With `html` (which may hold the same markers) the mail is the html, and its plain-text
-copy is made from it. Each picture is shown at min(680, its own
-width) CSS pixels, never enlarged, as `width="680" style="width:680px;max-width:100%;height:auto"`:
-Outlook for Windows reads only the attribute, Apple Mail only the CSS, and
-`max-width` shrinks it on a phone. The bytes are sent as they are, so it stays
-sharp on a high-density screen; a screenshot whose text must be read should be
-at most about 950 CSS px wide (at scale 1.5 its text is then about as large as
-the mail's own). The width is read from the file's bytes (`image-size.ts`;
+copy is made from it. Each picture is shown at its own width in CSS pixels, never enlarged, as `width="W" style="width:Wpx;max-width:100%;height:auto"`:
+Outlook for Windows reads only the attribute (a picture wider than its window
+overflows there instead of shrinking), Apple Mail only the CSS, and
+`max-width` shrinks it on a narrow screen. The bytes are sent as they are, so it stays
+sharp on a high-density screen; a screenshot is readable at its real width, so a wide one is fine. The width is read from the file's bytes (`image-size.ts`;
 EXIF orientation counted for jpeg). Each picture part carries a Content-ID and
 an equal `X-Attachment-Id`, which keeps Gmail's web editor from dropping it
 when you open the draft and send it from there. The confirm card lists the

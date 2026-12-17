@@ -82,7 +82,7 @@ export const INLINE_IMAGES_PROPERTY = {
     additionalProperties: false,
   },
   description:
-    "Pictures that show inside the mail, each at a line of its own in `body` or `html` reading [image:name] (in `html` as its own paragraph, `<p>[image:name]</p>`). A picture is shown at most 680 px wide and never enlarged, whatever its pixels: pass the file as it is and do not size it yourself. For a screenshot whose text must be read, capture or crop to the part that matters, at most about 950 CSS px wide (a whole wide page becomes too small to read); a scale of 1.5 or 2 keeps it sharp.",
+    "Pictures that show inside the mail, each at a line of its own in `body` or `html` reading [image:name] (in `html` as its own paragraph, `<p>[image:name]</p>`). A picture is shown at its own width, shrinking to fit a narrow screen and never enlarged: pass the file as it is and do not size it yourself. A screenshot is readable at its real width, so a wide one is fine.",
 };
 
 /** A mail tool's `body`: plain text, never Markdown; given instead of `html`. */
