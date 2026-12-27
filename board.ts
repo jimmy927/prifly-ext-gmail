@@ -4,6 +4,7 @@
  */
 
 import type { LaunchBoard, LaunchChoice } from "@prifly/extension-api";
+import { chooseAccount } from "./connection";
 import { searchable } from "./find-session";
 import { judgingOf } from "./judging";
 import { hasBusyStatus, type LaunchStatus, type StatusChoice } from "./launch-status";
@@ -24,6 +25,8 @@ const asking = (world: MailWorld): LaunchStatus => ({
 const SIGN_IN = "setup:sign-in";
 const RETRY = "setup:retry";
 const UPDATE = "setup:update";
+const ADD = "setup:add";
+const USE = "setup:use:";
 
 /** Opening the board with mail older than this asks Gmail first. */
 const STALE_MS = 15_000;
@@ -64,11 +67,38 @@ export async function runSetup(world: MailWorld, key: string): Promise<string> {
     await world.refresh(true);
     return said;
   }
+  if (key === ADD) {
+    const said = await signIn(world.api, "new");
+    await world.refresh(true);
+    return said;
+  }
+  if (key.startsWith(USE)) {
+    const account = key.slice(USE.length);
+    await chooseAccount(world.api, account);
+    await world.refresh(true);
+    return `The Gmail board now shows ${account}.`;
+  }
   if (key === RETRY) {
     await world.refresh(true);
     return world.trouble === null ? "" : "Gmail still does not answer.";
   }
   return "Update prifly to see your mail here.";
+}
+
+/** The account in use is named under the board; one row per other account, and one to add another. */
+function accountRows(world: MailWorld, current: string | undefined): LaunchChoice[] {
+  const all = world.api.connections?.list("google") ?? [];
+  // Nothing connected: the sign-in row is the one way to add an account.
+  if (all.length === 0) return [];
+  const others = all.filter((each) => each.account.toLowerCase() !== (current ?? "").toLowerCase());
+  return [
+    ...others.map((each) => ({
+      key: `${USE}${each.account}`,
+      title: `Show ${each.account} instead`,
+      ...(current === undefined ? {} : { detail: `Now showing ${current}.` }),
+    })),
+    { key: ADD, title: "Add another Google account", detail: "Opens your browser." },
+  ];
 }
 
 /** Sender, subject: what a person would search by. */
@@ -139,7 +169,7 @@ export async function boardChoices(
   // Gmail failing once leaves the mail last read on the board, with the way to try again under it.
   const readable = trouble === null || trouble.kind === "failed";
   if (account === undefined || !readable || !world.loaded()) {
-    return [troubleRow(trouble ?? { kind: "not-connected" })];
+    return [troubleRow(trouble ?? { kind: "not-connected" }), ...accountRows(world, account)];
   }
   await world.opened();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -156,6 +186,6 @@ export async function boardChoices(
       { id: "starred", name: columnName("Starred", more.starred) },
     ],
     items,
-    ...(trouble === null ? {} : { actions: [troubleRow(trouble)] }),
+    actions: [...(trouble === null ? [] : [troubleRow(trouble)]), ...accountRows(world, account)],
   };
 }

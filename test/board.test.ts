@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { ExtensionSession, LaunchBoard, LaunchChoice } from "@prifly/extension-api";
 import * as extension from "../index";
 import type { FakeGmail } from "./fake-gmail";
-import { FIRST_ACCOUNT, world } from "./world";
+import { FIRST_ACCOUNT, SECOND_ACCOUNT, world } from "./world";
 
 const ONE: ExtensionSession = { id: "sess-one", title: "Plan Tuesday", cwd: "/", state: "idle" };
 const TWO: ExtensionSession = { id: "sess-two", title: "Invoices", cwd: "/", state: "idle" };
@@ -134,9 +134,9 @@ test("Gmail failing keeps the mail last read, with a row to try again", async ()
   await extension.launch("mail", "setup:retry", "");
   const got = await board();
   expect(got.items.length).toBe(1);
-  expect(got.actions?.map((each) => each.key)).toEqual(["setup:retry"]);
+  expect(got.actions?.map((each) => each.key)).toEqual(["setup:retry", "setup:add"]);
   await extension.launch("mail", "setup:retry", "");
-  expect((await board()).actions).toBeUndefined();
+  expect((await board()).actions?.map((each) => each.key)).toEqual(["setup:add"]);
 });
 
 test("a prifly without api.state says to update, and nothing is read or drawn", async () => {
@@ -285,4 +285,17 @@ test("gmail_link links the calling session with no card, and unlink takes it off
   expect(chips(w)["s1"]).toBeUndefined();
   expect(w.confirms).toEqual([]);
   expect(w.writes()).toEqual([]);
+});
+
+test("with two accounts connected, the board offers the other one, and picking it switches the board", async () => {
+  started({ accounts: [FIRST_ACCOUNT, SECOND_ACCOUNT] });
+  const first = await board();
+  const titles = (first.actions ?? []).map((each) => each.title);
+  expect(titles).toEqual(["Show second@example.com instead", "Add another Google account"]);
+  await extension.launch("mail", "setup:use:second@example.com", "");
+  const after = await board();
+  expect((after.actions ?? []).map((each) => each.key)).toEqual([
+    `setup:use:${FIRST_ACCOUNT.account}`,
+    "setup:add",
+  ]);
 });

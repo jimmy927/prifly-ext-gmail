@@ -20,11 +20,35 @@ export function httpText(status: number, account: string, body: string): string 
     : said;
 }
 
-/** The connected account to use: `account` argument, else the `account` setting, else the first. */
+const CHOSEN_DOC = "account";
+/** The account the reader picked on the board, by api: kept in `api.state`, read here without waiting. */
+const chosen = new WeakMap<ExtensionApi, string>();
+
+/** Reads the account picked on the board from the state; called before each read of the mail. */
+export async function loadChosen(api: ExtensionApi): Promise<void> {
+  const got = await api.state?.get<unknown>(CHOSEN_DOC);
+  chosen.set(api, typeof got === "string" ? got : "");
+}
+
+/** Remembers the account the board uses from now on. */
+export async function chooseAccount(api: ExtensionApi, account: string): Promise<void> {
+  chosen.set(api, account);
+  await api.state?.set(CHOSEN_DOC, account);
+}
+
+/**
+ * The connected account to use: the `account` argument, else the one picked on
+ * the board, else the `account` setting, else the first.
+ */
 export function pickConnection(api: ExtensionApi, account?: string): ExtensionConnection | null {
   const all = api.connections?.list("google") ?? [];
+  const find = (email: string) => all.find((each) => each.account.toLowerCase() === email);
+  if (account !== undefined && account.trim() !== "")
+    return find(account.trim().toLowerCase()) ?? null;
+  const picked = find((chosen.get(api) ?? "").toLowerCase());
+  if (picked !== undefined) return picked;
   const setting = api.settings?.["account"];
-  const wanted = (account ?? (typeof setting === "string" ? setting : "")).trim().toLowerCase();
+  const wanted = (typeof setting === "string" ? setting : "").trim().toLowerCase();
   if (wanted === "") return all[0] ?? null;
-  return all.find((each) => each.account.toLowerCase() === wanted) ?? null;
+  return find(wanted) ?? null;
 }

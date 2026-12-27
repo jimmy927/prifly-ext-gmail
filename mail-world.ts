@@ -7,7 +7,7 @@
  */
 
 import type { ExtensionApi, ExtensionConnection } from "@prifly/extension-api";
-import { pickConnection } from "./connection";
+import { loadChosen, pickConnection } from "./connection";
 import { failureText, type GmailClient, type GmailResult, gmailClient } from "./gmail";
 import { isRecord, str } from "./gmail-types";
 import type { StatusApi } from "./launch-status";
@@ -175,6 +175,7 @@ export class MailWorld {
     this.reads = new Map();
     try {
       this.state = await readState(this.api);
+      await loadChosen(this.api);
       this.trouble = await this.readMail(force);
     } catch (caught) {
       this.trouble = { kind: "failed", message: message(caught) };
