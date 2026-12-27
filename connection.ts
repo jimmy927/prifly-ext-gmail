@@ -20,6 +20,11 @@ export function httpText(status: number, account: string, body: string): string 
     : said;
 }
 
+/** Among connections of one address: the working one with the most scopes first. */
+export const byUse = (one: ExtensionConnection, other: ExtensionConnection): number =>
+  Number(other.state === "ok") - Number(one.state === "ok") ||
+  other.scopes.length - one.scopes.length;
+
 const CHOSEN_DOC = "account";
 /** The account the reader picked on the board, by api: kept in `api.state`, read here without waiting. */
 const chosen = new WeakMap<ExtensionApi, string>();
@@ -42,7 +47,8 @@ export async function chooseAccount(api: ExtensionApi, account: string): Promise
  */
 export function pickConnection(api: ExtensionApi, account?: string): ExtensionConnection | null {
   const all = api.connections?.list("google") ?? [];
-  const find = (email: string) => all.find((each) => each.account.toLowerCase() === email);
+  const find = (email: string) =>
+    all.filter((each) => each.account.toLowerCase() === email).sort(byUse)[0];
   if (account !== undefined && account.trim() !== "")
     return find(account.trim().toLowerCase()) ?? null;
   const picked = find((chosen.get(api) ?? "").toLowerCase());

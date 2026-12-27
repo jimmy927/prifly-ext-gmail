@@ -3,8 +3,8 @@
  * that says what is missing (a sign-in, a newer prifly, Gmail not answering).
  */
 
-import type { LaunchBoard, LaunchChoice } from "@prifly/extension-api";
-import { chooseAccount } from "./connection";
+import type { ExtensionConnection, LaunchBoard, LaunchChoice } from "@prifly/extension-api";
+import { byUse, chooseAccount } from "./connection";
 import { searchable } from "./find-session";
 import { judgingOf } from "./judging";
 import { hasBusyStatus, type LaunchStatus, type StatusChoice } from "./launch-status";
@@ -90,12 +90,26 @@ function accountRows(world: MailWorld, current: string | undefined): LaunchChoic
   const all = world.api.connections?.list("google") ?? [];
   // Nothing connected: the sign-in row is the one way to add an account.
   if (all.length === 0) return [];
-  const others = all.filter((each) => each.account.toLowerCase() !== (current ?? "").toLowerCase());
+  const now = (current ?? "").toLowerCase();
+  // One row per address: prifly can hold the same account twice, and the one pick uses is the best.
+  const best = new Map<string, ExtensionConnection>();
+  for (const each of [...all].sort(byUse)) {
+    const address = each.account.toLowerCase();
+    if (!best.has(address)) best.set(address, each);
+  }
+  const copies = (address: string) =>
+    all.filter((each) => each.account.toLowerCase() === address).length;
+  const others = [...best].filter(([address]) => address !== now);
   return [
-    ...others.map((each) => ({
+    ...others.map(([address, each]) => ({
       key: `${USE}${each.account}`,
       title: `Show ${each.account} instead`,
-      ...(current === undefined ? {} : { detail: `Now showing ${current}.` }),
+      detail:
+        `Connected as ${each.client}` +
+        (each.state === "needs-sign-in" ? ", needs sign-in" : "") +
+        (copies(address) > 1
+          ? `, ${copies(address)} connections: remove the extra in Vault → Connections`
+          : ""),
     })),
     { key: ADD, title: "Add another Google account", detail: "Opens your browser." },
   ];

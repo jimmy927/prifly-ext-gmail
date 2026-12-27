@@ -299,3 +299,10 @@ test("with two accounts connected, the board offers the other one, and picking i
     "setup:add",
   ]);
 });
+
+test("the same account connected twice is one row on the board", async () => {
+  started({ accounts: [FIRST_ACCOUNT, SECOND_ACCOUNT, { ...SECOND_ACCOUNT, id: "g-3" }] });
+  const rows = ((await board()).actions ?? []).filter((each) => each.key.startsWith("setup:use:"));
+  expect(rows.map((each) => each.key)).toEqual(["setup:use:second@example.com"]);
+  expect(rows[0]?.detail).toContain("2 connections");
+});
