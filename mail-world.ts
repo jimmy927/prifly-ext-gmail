@@ -38,6 +38,7 @@ type Mailbox = {
   /** The query the unread column was read with; "" when only linked threads were. */
   query: string;
   unread: string[];
+  /** Starred mail in the inbox, as in the starred section of Gmail's inbox. */
   starred: string[];
   faces: Map<string, MailFace>;
 };
@@ -212,7 +213,10 @@ export class MailWorld {
     const next = change(face);
     box.faces = new Map(box.faces).set(thread, next);
     const without = (list: string[]) => list.filter((id) => id !== thread);
-    box.starred = next.starred ? [...new Set([thread, ...box.starred])] : without(box.starred);
+    // Only a new star adds a card: a thread's star may sit on a sent message outside the
+    // inbox, which the column's query does not find.
+    if (!next.starred || !next.inbox) box.starred = without(box.starred);
+    else if (!face.starred) box.starred = [...new Set([thread, ...box.starred])];
     box.unread =
       next.unread && next.inbox ? [...new Set([thread, ...box.unread])] : without(box.unread);
     this.draw();
@@ -377,7 +381,7 @@ async function readColumns(
       ? [none, none]
       : await Promise.all([
           mailRefs(client, ask.query, COLUMN_MAX),
-          mailRefs(client, "is:starred", COLUMN_MAX),
+          mailRefs(client, "is:starred in:inbox", COLUMN_MAX),
         ]);
   if (!unread.ok) return unread;
   if (!starred.ok) return starred;

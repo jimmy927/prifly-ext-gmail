@@ -11,6 +11,7 @@ const ONE: ExtensionSession = { id: "sess-one", title: "Plan Tuesday", cwd: "/",
 const TWO: ExtensionSession = { id: "sess-two", title: "Invoices", cwd: "/", state: "idle" };
 const T1 = "jimmy@example.com/t1";
 const T2 = "jimmy@example.com/t2";
+const T3 = "jimmy@example.com/t3";
 
 let stop: (() => void) | undefined;
 afterEach(() => stop?.());
@@ -312,15 +313,16 @@ test("the menu changes Gmail at once, with no card: the star goes on the last me
   ]);
   expect((await board()).items[0]?.group).toBe("starred");
   expect(await extension.action(T1, "read")).toBe("Marked “Plans för Tuesday” as read.");
-  expect(await extension.action(T1, "archive")).toBe("Archived “Plans för Tuesday”.");
-  expect(labels(w, "t1")).toEqual([[], ["STARRED"]]);
   const [card] = (await board()).items;
   expect(card?.actions?.map((each) => [each.id, each.disabled ?? false])).toEqual([
     ["unstar", false],
     ["read", true],
-    ["archive", true],
+    ["archive", false],
     ["link", false],
   ]);
+  expect(await extension.action(T1, "archive")).toBe("Archived “Plans för Tuesday”.");
+  expect(labels(w, "t1")).toEqual([[], ["STARRED"]]);
+  expect((await board()).items).toEqual([]);
   await extension.action(T1, "unstar");
   expect(labels(w, "t1")).toEqual([[], []]);
   expect((await board()).items).toEqual([]);
@@ -374,4 +376,95 @@ test("the same account connected twice is one row on the board", async () => {
   const rows = ((await board()).actions ?? []).filter((each) => each.key.startsWith("setup:use:"));
   expect(rows.map((each) => each.key)).toEqual(["setup:use:second@example.com"]);
   expect(rows[0]?.detail).toContain("2 connections");
+});
+
+/** Puts these labels on the messages of t1, oldest first. */
+const relabelT1 = (gmail: FakeGmail, ...each: string[][]) =>
+  gmail.change("t1", (messages) => {
+    for (const [at, message] of messages.entries()) message["labelIds"] = each[at];
+  });
+
+const placed = async () => (await board()).items.map((each) => [each.key, each.group]);
+
+test("Starred leaves out a thread whose only star is on a sent mail, and archived starred mail", async () => {
+  started({
+    mailbox: (gmail) => {
+      relabelT1(gmail, ["INBOX"], ["SENT", "STARRED"]);
+      gmail.change("t2", ([mail]) => {
+        if (mail !== undefined) mail["labelIds"] = ["STARRED"];
+      });
+    },
+  });
+  expect(await placed()).toEqual([]);
+});
+
+/** Gmail refuses every write from here on; `during` runs while the first one is still unanswered. */
+function refuseWrites(w: ReturnType<typeof world>, during: () => Promise<void>): void {
+  const api = w.connections.connections;
+  const read = api.fetch.bind(api);
+  api.fetch = async (id, request, options) => {
+    if (typeof request === "string" || request.method === "GET") return read(id, request, options);
+    await during();
+    return new Response("no", { status: 500 });
+  };
+}
+
+test("archiving a starred card takes it off at once, and a refusal from Gmail brings it back", async () => {
+  const w = started({ mailbox: (gmail) => star(gmail, "t2") });
+  await board();
+  const before = await placed();
+  let during: unknown;
+  refuseWrites(w, async () => {
+    during = await placed();
+  });
+  await expect(extension.action(T2, "archive")).rejects.toThrow("Gmail answered 500");
+  expect(during).toEqual([[T1, "unread"]]);
+  expect(await placed()).toEqual(before);
+  expect(before).toEqual([
+    [T1, "unread"],
+    [T2, "starred"],
+  ]);
+});
+
+test("marking read neither adds a thread starred on a sent mail nor moves a starred card up", async () => {
+  const w = started({
+    mailbox: (gmail) => {
+      relabelT1(gmail, ["INBOX", "UNREAD"], ["SENT", "STARRED"]);
+      gmail.change("t2", ([mail]) => {
+        if (mail !== undefined) mail["labelIds"] = ["INBOX", "UNREAD", "STARRED"];
+      });
+      gmail.threads.set("t3", [
+        { ...structuredClone(gmail.threads.get("t2")?.[0]), id: "m4", threadId: "t3" },
+      ]);
+    },
+  });
+  const order = await placed();
+  expect(order).toEqual([
+    [T1, "unread"],
+    [T2, "starred"],
+    [T3, "starred"],
+  ]);
+  // Looked at while the write is unanswered, so that no refresh has corrected the board.
+  const seen: unknown[] = [];
+  refuseWrites(w, async () => {
+    seen.push(await placed());
+  });
+  await expect(extension.action(T1, "read")).rejects.toThrow("Gmail answered 500");
+  await expect(extension.action(T3, "read")).rejects.toThrow("Gmail answered 500");
+  expect(seen).toEqual([
+    [
+      [T2, "starred"],
+      [T3, "starred"],
+    ],
+    order,
+  ]);
+});
+
+test("a star goes on the newest mail the reader did not send, and the card stays after a refresh", async () => {
+  const w = started({ mailbox: (gmail) => relabelT1(gmail, ["INBOX"], ["SENT"]) });
+  await board();
+  await extension.action(T1, "star");
+  expect(labels(w, "t1")).toEqual([["INBOX", "STARRED"], ["SENT"]]);
+  await extension.launch("mail", "setup:retry", "");
+  expect(await placed()).toContainEqual([T1, "starred"]);
 });

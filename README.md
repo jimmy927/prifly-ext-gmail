@@ -15,8 +15,9 @@ happens when you confirm. Cancel, and the tool answers "Not done: you cancelled"
 ## The board
 
 **From a Gmail mail…**, beside New session, opens a board with two columns:
-**Unread** (the `unreadQuery` setting) and **Starred**, the newest 50 threads of
-each. A thread that is both is under Starred, with a blue stripe for unread.
+**Unread** (the `unreadQuery` setting) and **Starred** (starred mail in your
+inbox; archived mail is not listed), the newest 50 threads of each. A thread that
+is both is under Starred, with a blue stripe for unread.
 The button glows when unread mail has come since you last opened the board.
 
 A card under **Starred** shows the date of the thread's newest starred message,
