@@ -63,12 +63,17 @@ function seen(id: string, face: MailFace): MailFace {
   }
 }
 
-/** Gmail keeps stars on messages: a new one goes on the last, and removing takes every one. */
+/**
+ * Gmail keeps stars on messages: a new one goes on the newest the reader did not
+ * send, since a sent one is often outside the inbox and the Starred column would
+ * not find the thread; on the last when there is no other. Removing takes every one.
+ */
 async function changeMail(client: GmailClient, id: string, face: MailFace): Promise<string> {
   const name = `“${short(face.subject, 60)}”`;
   switch (id) {
     case "star": {
-      const path = `/messages/${encodeURIComponent(face.last)}/modify`;
+      const target = face.notes.findLast((note) => !note.sent)?.id ?? face.last;
+      const path = `/messages/${encodeURIComponent(target)}/modify`;
       done(await client.request("POST", path, { addLabelIds: ["STARRED"], removeLabelIds: [] }));
       return `Starred ${name}.`;
     }

@@ -224,9 +224,9 @@ async function sendDraft(
 }
 
 /** `is:unread`, `is:starred` and `in:inbox` as Gmail reads them; any other `x:y` matches. */
-function labelTerm(term: string, messages: Json[]): boolean {
+function labelTerm(term: string, message: Json): boolean {
   const label = { "is:unread": "UNREAD", "is:starred": "STARRED", "in:inbox": "INBOX" }[term];
-  return label === undefined || messages.some((each) => labelsOf(each).includes(label));
+  return label === undefined || labelsOf(message).includes(label);
 }
 
 function readThread(
@@ -363,7 +363,8 @@ export function fakeGmail(): FakeGmail {
     const hit = [...threads.entries()].filter(
       ([, messages]) =>
         (!attachment || messages.some((each) => hasFile(each["payload"] as Json))) &&
-        q.split(" ").every((term) => labelTerm(term, messages)) &&
+        // As in Gmail, the label terms must all hold for one and the same message.
+        messages.some((each) => q.split(" ").every((term) => labelTerm(term, each))) &&
         (q === "" || q.includes(":") || JSON.stringify(messages).toLowerCase().includes(q)),
     );
     // With a `fields` mask and nothing to show, the real Gmail answers no body at all.
