@@ -20,8 +20,8 @@ inbox; archived mail is not listed), the newest 50 threads of each. A thread tha
 is both is under Starred, with a blue stripe for unread.
 The button glows when unread mail has come since you last opened the board.
 
-A card under **Starred** shows the date of the thread's newest starred message,
-one still in the inbox first, as Gmail's inbox does. A card under **Unread**
+A card under **Starred** shows the date of the thread's newest starred message
+in the inbox, as Gmail's inbox does. A card under **Unread**
 shows the date of the thread's last message.
 
 Click a mail to read the whole thread, without the history each reply quotes

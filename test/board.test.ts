@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ExtensionSession, LaunchBoard, LaunchChoice } from "@prifly/extension-api";
 import * as extension from "../index";
-import { mailTime } from "../mail-face";
+import { mailTime, parseFace } from "../mail-face";
 import type { FakeGmail } from "./fake-gmail";
 import { FIRST_ACCOUNT, SECOND_ACCOUNT, world } from "./world";
 
@@ -105,15 +105,17 @@ test("of several starred messages the newest one in the inbox gives the date", a
   expect((await board()).items[0]?.detail).toBe(shownOn(14));
 });
 
-test("with no starred message in the inbox, the newest starred one gives the date", async () => {
-  started({
-    mailbox: (gmail) => {
-      later(gmail, "m4", 12, ["STARRED"]);
-      later(gmail, "m5", 14, ["STARRED"]);
-      later(gmail, "m6", 20, ["INBOX"]);
-    },
-  });
-  expect((await board()).items[0]?.detail).toBe(shownOn(14));
+test("with no starred message in the inbox, starredAt is the newest starred one, else at", () => {
+  const starredAt = (...rows: [number, string[]][]) => {
+    const messages = rows.map(([day, labelIds]) => ({
+      id: `m${day}`,
+      labelIds,
+      internalDate: String(october(day)),
+    }));
+    return parseFace("t1", { messages }).starredAt;
+  };
+  expect(starredAt([12, ["STARRED"]], [14, ["STARRED"]], [20, ["INBOX"]])).toBe(october(14));
+  expect(starredAt([12, ["INBOX"]], [20, ["SENT"]])).toBe(october(20));
 });
 
 test("an unread card with no star shows the last message's date", async () => {
