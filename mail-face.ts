@@ -45,7 +45,7 @@ export type MailFace = {
   unread: boolean;
   starred: boolean;
   inbox: boolean;
-  /** The last message's id: what a star goes on, as in Gmail's own list. */
+  /** The last message's id: what a star goes on when every message is the reader's own. */
   last: string;
   /** Every message but drafts and trashed ones, oldest first. */
   notes: MailNote[];
