@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ExtensionSession, LaunchBoard, LaunchChoice } from "@prifly/extension-api";
 import * as extension from "../index";
+import { mailTime } from "../mail-face";
 import type { FakeGmail } from "./fake-gmail";
 import { FIRST_ACCOUNT, SECOND_ACCOUNT, world } from "./world";
 
@@ -25,6 +26,16 @@ function started(options: Parameters<typeof world>[0] = {}) {
   stop = w.stop;
   return w;
 }
+
+/** Bob's mail again as a later one in t1, on `day` of October, with `labels`. */
+const later = (gmail: FakeGmail, id: string, day: number, labels: string[]) =>
+  gmail.change("t1", (messages) => {
+    const copy = structuredClone(messages[1]);
+    messages.push({ ...copy, id, labelIds: labels, internalDate: String(october(day)) });
+  });
+
+const october = (day: number): number => Date.parse(`${day} Oct 2026 12:00:00 +0200`);
+const shownOn = (day: number): string => `Bob · ${mailTime(october(day))}`;
 
 async function board(query = ""): Promise<LaunchBoard> {
   const got = await extension.choices("mail", query);
@@ -68,6 +79,64 @@ test("a card says who wrote last, and how many messages and files there are", as
   expect(card?.title).toBe("Plans för Tuesday");
   expect(card?.detail).toStartWith("Bob · ");
   expect(card?.badges).toEqual({ comments: 2, attachments: 2 });
+});
+
+test("a starred card shows the starred message's date, not the later replies'", async () => {
+  started({
+    mailbox: (gmail) => {
+      later(gmail, "m4", 12, ["INBOX", "STARRED"]);
+      later(gmail, "m5", 20, ["INBOX"]);
+      later(gmail, "m6", 22, ["SENT"]);
+    },
+  });
+  expect((await board()).items[0]?.detail).toBe(shownOn(12));
+});
+
+test("of several starred messages the newest one in the inbox gives the date", async () => {
+  started({
+    mailbox: (gmail) => {
+      later(gmail, "m4", 12, ["INBOX", "STARRED"]);
+      later(gmail, "m5", 14, ["INBOX", "STARRED"]);
+      later(gmail, "m6", 18, ["SENT", "STARRED"]);
+      later(gmail, "m7", 20, ["INBOX"]);
+    },
+  });
+  expect((await board()).items[0]?.detail).toBe(shownOn(14));
+});
+
+test("with no starred message in the inbox, the newest starred one gives the date", async () => {
+  started({
+    mailbox: (gmail) => {
+      later(gmail, "m4", 12, ["STARRED"]);
+      later(gmail, "m5", 14, ["STARRED"]);
+      later(gmail, "m6", 20, ["INBOX"]);
+    },
+  });
+  expect((await board()).items[0]?.detail).toBe(shownOn(14));
+});
+
+test("an unread card with no star shows the last message's date", async () => {
+  started({ mailbox: (gmail) => later(gmail, "m4", 20, ["INBOX"]) });
+  const [card] = (await board()).items;
+  expect([card?.group, card?.detail]).toEqual(["unread", shownOn(20)]);
+});
+
+test("starring from the board shows the newest received mail's date before Gmail answers", async () => {
+  let during: string | undefined;
+  started({
+    mailbox: (gmail) => {
+      later(gmail, "m4", 12, ["INBOX"]);
+      later(gmail, "m5", 20, ["SENT"]);
+      const { provider } = gmail;
+      gmail.provider = async (request) => {
+        if (request.method === "POST") during = (await board()).items[0]?.detail;
+        return provider(request);
+      };
+    },
+  });
+  await board();
+  await extension.action(T1, "star");
+  expect(during).toBe(shownOn(12));
 });
 
 test("the filter narrows by sender and subject without asking Gmail", async () => {

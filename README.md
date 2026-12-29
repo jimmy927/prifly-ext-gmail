@@ -19,6 +19,10 @@ happens when you confirm. Cancel, and the tool answers "Not done: you cancelled"
 each. A thread that is both is under Starred, with a blue stripe for unread.
 The button glows when unread mail has come since you last opened the board.
 
+A card under **Starred** shows the date of the thread's newest starred message,
+one still in the inbox first, as Gmail's inbox does. A card under **Unread**
+shows the date of the thread's last message.
+
 Click a mail to read the whole thread, without the history each reply quotes
 and without loading anything from the web. **Start a session** fills in the New
 session form: the prompt holds the thread, marked as data and not instructions,

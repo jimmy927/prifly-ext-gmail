@@ -145,7 +145,7 @@ function card(world: MailWorld, account: string, face: MailFace, group: string):
     key,
     title: face.subject,
     group,
-    detail: `${face.from} · ${mailTime(face.at)}`,
+    detail: `${face.from} · ${mailTime(group === "starred" ? face.starredAt : face.at)}`,
     url: mailUrl(account, face.thread),
     actions: cardActions(face, finder?.actions(key)),
     ...(status === null ? {} : { status }),

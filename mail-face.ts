@@ -35,6 +35,11 @@ export type MailFace = {
   from: string;
   /** When the last message came, in epoch ms. */
   at: number;
+  /**
+   * The date the Starred column shows: the newest starred message still in the
+   * inbox, else the newest starred one, else `at`.
+   */
+  starredAt: number;
   messages: number;
   files: number;
   unread: boolean;
@@ -122,12 +127,15 @@ export function parseFace(thread: string, value: unknown): MailFace {
   const from = header(writer, "From");
   const [box] = parseAddresses(from);
   const has = (label: string) => messages.some((each) => each.labelIds.includes(label));
+  const stars = messages.filter((each) => each.labelIds.includes("STARRED"));
+  const starred = stars.findLast((each) => each.labelIds.includes("INBOX")) ?? stars.at(-1);
   return {
     thread,
     historyId: str(data["historyId"]),
     subject: header(messages[0], "Subject").trim() || "(no subject)",
     from: box?.name || box?.address || from,
     at: last?.at ?? 0,
+    starredAt: starred?.at ?? last?.at ?? 0,
     messages: messages.length,
     files: messages.reduce((sum, each) => sum + fileNames(each.payload).length, 0),
     unread: has("UNREAD"),

@@ -50,10 +50,13 @@ const done = <T>(got: GmailResult<T>): T => {
 /** The mail as the menu item leaves it. */
 function seen(id: string, face: MailFace): MailFace {
   switch (id) {
-    case "star":
-      return { ...face, starred: true };
+    case "star": {
+      // The star goes on the newest mail someone else sent, so the card shows its date.
+      const starredAt = face.notes.findLast((note) => !note.sent)?.at ?? face.at;
+      return { ...face, starred: true, starredAt };
+    }
     case "unstar":
-      return { ...face, starred: false };
+      return { ...face, starred: false, starredAt: face.at };
     case "read":
       return { ...face, unread: false };
     case "archive":
